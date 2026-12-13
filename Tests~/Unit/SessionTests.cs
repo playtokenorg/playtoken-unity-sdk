@@ -2,7 +2,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class SessionTests
     {
@@ -75,7 +75,7 @@ namespace PlayEarnUnitTests
         public void SessionsAreStoredPerApiKey()
         {
             var platform = WithStoredSession("{\"playerId\":\"other\",\"accessToken\":\"a\",\"refreshToken\":\"r\"}");
-            platform.Store["playearn.session.pe_pk_other"] = platform.Store[Harness.SessionKey];
+            platform.Store["playtoken.session.pt_pk_other"] = platform.Store[Harness.SessionKey];
             platform.Store.Remove(Harness.SessionKey);
             var h = new Harness(platform: platform);
 
@@ -93,8 +93,8 @@ namespace PlayEarnUnitTests
             Assert.That(h.Run(h.Client.Flush()), Is.Null);
             Assert.That(h.Platform.Requests.Select(r => r.Path), Is.EqualTo(new[] { Paths.Guest, Paths.Events, Paths.Refresh, Paths.Events }));
             var events = h.Events;
-            Assert.That(events[1].Header("PlayEarn-Request-Id"), Is.EqualTo(events[0].Header("PlayEarn-Request-Id")));
-            Assert.That(events[1].Header("PlayEarn-Attempt"), Is.EqualTo("2"));
+            Assert.That(events[1].Header("PlayToken-Request-Id"), Is.EqualTo(events[0].Header("PlayToken-Request-Id")));
+            Assert.That(events[1].Header("PlayToken-Attempt"), Is.EqualTo("2"));
             Assert.That(events[1].Header("Authorization"), Is.EqualTo("Bearer at-r-1"));
             Assert.That((string)h.Platform.RequestsTo(Paths.Refresh).Single().Json["refreshToken"], Is.EqualTo("rt-1"));
             Assert.That(h.Backoffs, Is.Empty);
@@ -253,8 +253,8 @@ namespace PlayEarnUnitTests
             Assert.That(h.Platform.RequestsTo(Paths.Refresh), Has.Count.EqualTo(1));
             var calls = h.Platform.RequestsTo(Paths.Rewards);
             Assert.That(calls.Select(c => c.Header("Authorization")), Is.EqualTo(new[] { "Bearer at-1", "Bearer at-r-1" }));
-            Assert.That(calls.Select(c => c.Header("PlayEarn-Attempt")), Is.EqualTo(new[] { "1", "2" }));
-            Assert.That(calls[1].Header("PlayEarn-Request-Id"), Is.EqualTo(calls[0].Header("PlayEarn-Request-Id")));
+            Assert.That(calls.Select(c => c.Header("PlayToken-Attempt")), Is.EqualTo(new[] { "1", "2" }));
+            Assert.That(calls[1].Header("PlayToken-Request-Id"), Is.EqualTo(calls[0].Header("PlayToken-Request-Id")));
         }
 
         [Test]

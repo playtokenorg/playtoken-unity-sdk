@@ -1,8 +1,8 @@
 using System.Collections.Generic;
-using PlayEarnSdk;
+using PlayTokenSdk;
 using UnityEngine;
 
-public class PlayEarnQuickStart : MonoBehaviour
+public class PlayTokenQuickStart : MonoBehaviour
 {
     [SerializeField] string publishableKey = "";
     [SerializeField] string apiUrl = "http://localhost:8080";
@@ -15,10 +15,10 @@ public class PlayEarnQuickStart : MonoBehaviour
 
     void Start()
     {
-        PlayEarn.Init(publishableKey, new PlayEarnOptions
+        PlayToken.Init(publishableKey, new PlayTokenOptions
         {
             ApiUrl = apiUrl,
-            Mode = PlayEarnMode.Capture
+            Mode = PlayTokenMode.Capture
         });
     }
 
@@ -26,7 +26,7 @@ public class PlayEarnQuickStart : MonoBehaviour
     {
         if (busy || paired || string.IsNullOrWhiteSpace(captureCode)) return;
         busy = true;
-        var error = await PlayEarn.StartTestCapture(captureCode);
+        var error = await PlayToken.StartTestCapture(captureCode);
         paired = error == null;
         if (paired) captureCode = "";
         status = paired ? "Paired. Complete a level to send a Test event." : "Could not pair: " + error;
@@ -36,18 +36,18 @@ public class PlayEarnQuickStart : MonoBehaviour
     async void CompleteLevel()
     {
         if (busy || !paired) return;
-        var id = PlayEarn.Track("level_complete", new Dictionary<string, object> { ["level"] = level, ["stars"] = 3 });
+        var id = PlayToken.Track("level_complete", new Dictionary<string, object> { ["level"] = level, ["stars"] = 3 });
         if (id == null) { status = "No event queued. Start a new Test capture if the run ended."; return; }
         level++;
         busy = true;
-        var error = await PlayEarn.Flush();
+        var error = await PlayToken.Flush();
         status = error == null ? "Sent level_complete. Check the event in Studio." : "Could not send: " + error;
         busy = false;
     }
 
     void StopCapture()
     {
-        PlayEarn.StopTestCapture();
+        PlayToken.StopTestCapture();
         paired = false;
         status = "Local capture stopped. End the capture in Studio.";
     }
@@ -78,8 +78,8 @@ public class PlayEarnQuickStart : MonoBehaviour
         }
 
         GUI.enabled = previousEnabled;
-        var stats = PlayEarn.Stats;
-        GUILayout.Label("Queued " + PlayEarn.Queued + ", accepted " + stats.Accepted + ", rejected " + stats.Rejected, label);
+        var stats = PlayToken.Stats;
+        GUILayout.Label("Queued " + PlayToken.Queued + ", accepted " + stats.Accepted + ", rejected " + stats.Rejected, label);
         GUILayout.Label(status, label);
         GUILayout.EndArea();
         GUI.matrix = previousMatrix;

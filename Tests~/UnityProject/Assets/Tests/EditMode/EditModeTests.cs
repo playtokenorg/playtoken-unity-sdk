@@ -3,15 +3,15 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using PlayEarnSdk;
+using PlayTokenSdk;
 using UnityEngine;
 using UnityEngine.TestTools;
 
-namespace PlayEarnSdkTests
+namespace PlayTokenSdkTests
 {
     public sealed class EditModeTests
     {
-        const string ApiKey = "pe_pk_test_editor_editmode";
+        const string ApiKey = "pt_pk_test_editor_editmode";
 
         [Serializable]
         sealed class PackageManifest
@@ -28,12 +28,12 @@ namespace PlayEarnSdkTests
 
         static void ClearPrefs()
         {
-            PlayerPrefs.DeleteKey("playearn.session." + ApiKey);
-            PlayerPrefs.DeleteKey("playearn.queue." + ApiKey);
+            PlayerPrefs.DeleteKey("playtoken.session." + ApiKey);
+            PlayerPrefs.DeleteKey("playtoken.queue." + ApiKey);
             PlayerPrefs.Save();
         }
 
-        static int Hosts() => Resources.FindObjectsOfTypeAll<GameObject>().Count(g => g.name == "PlayEarn");
+        static int Hosts() => Resources.FindObjectsOfTypeAll<GameObject>().Count(g => g.name == "PlayToken");
 
         static T Now<T>(Task<T> task)
         {
@@ -46,57 +46,57 @@ namespace PlayEarnSdkTests
         public void InitOutsidePlayModeCreatesNoGameObjectAndNoSession()
         {
             Assert.IsFalse(Application.isPlaying);
-            LogAssert.Expect(LogType.Log, "[PlayEarn] Init works only in Play Mode or a player");
+            LogAssert.Expect(LogType.Log, "[PlayToken] Init works only in Play Mode or a player");
 
-            PlayEarn.Init(ApiKey, new PlayEarnOptions { ApiUrl = "http://127.0.0.1:9", Debug = true });
+            PlayToken.Init(ApiKey, new PlayTokenOptions { ApiUrl = "http://127.0.0.1:9", Debug = true });
 
             Assert.AreEqual(0, Hosts());
-            Assert.IsNull(PlayEarn.PlayerId);
-            Assert.AreEqual(0, PlayEarn.Queued);
-            Assert.IsNull(PlayEarn.Track("edit_mode"));
-            Assert.AreEqual("not_started", Now(PlayEarn.Flush()));
-            Assert.IsFalse(PlayerPrefs.HasKey("playearn.session." + ApiKey));
+            Assert.IsNull(PlayToken.PlayerId);
+            Assert.AreEqual(0, PlayToken.Queued);
+            Assert.IsNull(PlayToken.Track("edit_mode"));
+            Assert.AreEqual("not_started", Now(PlayToken.Flush()));
+            Assert.IsFalse(PlayerPrefs.HasKey("playtoken.session." + ApiKey));
         }
 
         [Test]
         public void EveryCallBeforeInitReturnsNotStartedWithoutThrowing()
         {
-            Assert.IsNull(PlayEarn.PlayerId);
-            Assert.AreEqual(0, PlayEarn.Queued);
-            var stats = PlayEarn.Stats;
+            Assert.IsNull(PlayToken.PlayerId);
+            Assert.AreEqual(0, PlayToken.Queued);
+            var stats = PlayToken.Stats;
             Assert.IsNotNull(stats);
             Assert.AreEqual(0, stats.Accepted + stats.Duplicate + stats.Rejected + stats.Retry);
-            Assert.IsNull(PlayEarn.Track("before_init"));
-            Assert.IsNull(PlayEarn.Track("before_init", new System.Collections.Generic.Dictionary<string, object> { ["k"] = 1 }));
-            Assert.AreEqual("not_started", Now(PlayEarn.Flush()));
+            Assert.IsNull(PlayToken.Track("before_init"));
+            Assert.IsNull(PlayToken.Track("before_init", new System.Collections.Generic.Dictionary<string, object> { ["k"] = 1 }));
+            Assert.AreEqual("not_started", Now(PlayToken.Flush()));
 
-            var rewards = Now(PlayEarn.GetRewards());
+            var rewards = Now(PlayToken.GetRewards());
             Assert.AreEqual("not_started", rewards.Error);
             Assert.IsNull(rewards.Mode);
-            var link = Now(PlayEarn.GetPortalLink());
+            var link = Now(PlayToken.GetPortalLink());
             Assert.AreEqual("not_started", link.Error);
             Assert.IsNull(link.Url);
-            Assert.AreEqual("not_started", Now(PlayEarn.SpendPoints("50", "shop.sword", "order-1")).Error);
-            Assert.AreEqual("not_started", Now(PlayEarn.SpendPoints("bad", null, "")).Error);
+            Assert.AreEqual("not_started", Now(PlayToken.SpendPoints("50", "shop.sword", "order-1")).Error);
+            Assert.AreEqual("not_started", Now(PlayToken.SpendPoints("bad", null, "")).Error);
 
-            Assert.DoesNotThrow(() => PlayEarn.SetEnabled(false));
-            Assert.DoesNotThrow(() => PlayEarn.SetEnabled(true));
-            Assert.DoesNotThrow(PlayEarn.OpenPortal);
+            Assert.DoesNotThrow(() => PlayToken.SetEnabled(false));
+            Assert.DoesNotThrow(() => PlayToken.SetEnabled(true));
+            Assert.DoesNotThrow(PlayToken.OpenPortal);
             Assert.AreEqual(0, Hosts());
         }
 
         [Test]
         public void SdkVersionMatchesThePackageJson()
         {
-            var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PlayEarn).Assembly);
-            Assert.IsNotNull(info, "PlayEarn.Unity is not in a package");
-            Assert.AreEqual("com.playearn.sdk", info.name);
+            var info = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PlayToken).Assembly);
+            Assert.IsNotNull(info, "PlayToken.Unity is not in a package");
+            Assert.AreEqual("com.playtoken.sdk", info.name);
             var manifest = JsonUtility.FromJson<PackageManifest>(File.ReadAllText(Path.Combine(info.resolvedPath, "package.json")));
 
-            Assert.AreEqual("com.playearn.sdk", manifest.name);
-            StringAssert.IsMatch(@"^\d+\.\d+\.\d+$", PlayEarn.SdkVersion);
-            Assert.AreEqual(manifest.version, PlayEarn.SdkVersion);
-            Assert.AreEqual(info.version, PlayEarn.SdkVersion);
+            Assert.AreEqual("com.playtoken.sdk", manifest.name);
+            StringAssert.IsMatch(@"^\d+\.\d+\.\d+$", PlayToken.SdkVersion);
+            Assert.AreEqual(manifest.version, PlayToken.SdkVersion);
+            Assert.AreEqual(info.version, PlayToken.SdkVersion);
         }
     }
 }

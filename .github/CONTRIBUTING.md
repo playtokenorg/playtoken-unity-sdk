@@ -11,8 +11,8 @@ Thanks for helping. Bug reports, fixes and docs improvements are all welcome. Fo
 
 | Path | What it holds |
 |---|---|
-| `Runtime/Core/` | The `PlayEarn.Core` assembly: queue, batching, retries, session and JSON. Plain C#, no `UnityEngine` reference. |
-| `Runtime/Unity/` | The `PlayEarn.Unity` assembly: the static `PlayEarn` facade and its runner, which sends with `UnityWebRequest` and stores with `PlayerPrefs`. |
+| `Runtime/Core/` | The `PlayToken.Core` assembly: queue, batching, retries, session and JSON. Plain C#, no `UnityEngine` reference. |
+| `Runtime/Unity/` | The `PlayToken.Unity` assembly: the static `PlayToken` facade and its runner, which sends with `UnityWebRequest` and stores with `PlayerPrefs`. |
 | `Samples~/QuickStart/` | The sample that Package Manager imports. |
 | `Tests~/Unit/` | Unit tests of the core, with a scripted transport and a manual clock. Run anywhere. |
 | `Tests~/UnityProject/` | A Unity project with the EditMode and PlayMode tests of the Unity layer, against an in-process HTTP server. |
@@ -31,7 +31,7 @@ dotnet test Tests~/Unit
 CI also checks formatting against `.editorconfig`, so run this before you push:
 
 ```bash
-dotnet format whitespace Tests~/Unit/PlayEarn.Unit.csproj --verify-no-changes && dotnet format whitespace --folder Runtime/Unity --verify-no-changes
+dotnet format whitespace Tests~/Unit/PlayToken.Unit.csproj --verify-no-changes && dotnet format whitespace --folder Runtime/Unity --verify-no-changes
 ```
 
 Unity tests: open `Tests~/UnityProject` in Unity and use Window > General > Test Runner, or run them from a terminal:
@@ -40,7 +40,7 @@ Unity tests: open `Tests~/UnityProject` in Unity and use Window > General > Test
 "<path to Unity>" -batchmode -nographics -projectPath Tests~/UnityProject -runTests -testPlatform PlayMode -testResults playmode.xml
 ```
 
-Use `-testPlatform EditMode` for the EditMode tests. One PlayMode test runs against a real PlayToken server, and only when the `PLAYEARN_API` and `PLAYEARN_KEY` environment variables are set. It is skipped otherwise. Unity 6000.6 sometimes hangs while the test framework starts PlayMode, before any test runs. If the log stops growing for two minutes, stop the Editor and run it again.
+Use `-testPlatform EditMode` for the EditMode tests. One PlayMode test runs against a real PlayToken server, and only when the `PLAYTOKEN_API` and `PLAYTOKEN_KEY` environment variables are set. It is skipped otherwise. Unity 6000.6 sometimes hangs while the test framework starts PlayMode, before any test runs. If the log stops growing for two minutes, stop the Editor and run it again.
 
 CI runs the Unity tests on several Unity versions with GameCI. In a fork they are skipped until you add the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets, as the GameCI activation guide describes.
 
@@ -52,7 +52,7 @@ These keep the SDK safe inside any game, on every platform.
 - No `Task.Run`, `Task.Delay`, `Thread`, `ThreadPool`, `System.Threading.Timer` or `HttpClient` in `Runtime/`. They hang or are missing on WebGL. Timing runs on the runner's `Update`, and HTTP on `UnityWebRequest`.
 - `Runtime/` stays C# 9 and .NET Standard 2.1, with no Unity API newer than 2021.3.
 - `Runtime/Core/` has no engine reference, so the unit tests can compile it with plain .NET.
-- The namespace is `PlayEarnSdk`.
+- The namespace is `PlayTokenSdk`.
 - Every public type and member has an XML doc comment. Write no other comments: names and structure explain the code.
 - Never log a key, a token or a request body.
 - Every file and folder under `Runtime/` needs a `.meta` file with its own GUID.
@@ -68,7 +68,7 @@ These keep the SDK safe inside any game, on every platform.
 
 Versions follow Semantic Versioning. Before 1.0.0, a minor version can break the API, and `CHANGELOG.md` says how to move.
 
-To release, a maintainer moves the `[Unreleased]` notes under a new version heading with the date, sets that version in `package.json` and in `PlayEarnClient.Version` (a unit test checks they match), runs every test suite, and pushes the tag `v<version>`. The release workflow checks the tag and reruns the unit tests. It attaches the package and its SHA-256 checksum to a draft GitHub release, then publishes it. Use a tag such as `v0.4.0-rc.1` for a prerelease.
+To release, a maintainer moves the `[Unreleased]` notes under a new version heading with the date, sets that version in `package.json` and in `PlayTokenClient.Version` (a unit test checks they match), runs every test suite, and pushes the tag `v<version>`. The release workflow checks the tag and reruns the unit tests. It attaches the package and its SHA-256 checksum to a draft GitHub release, then publishes it. Use a tag such as `v0.4.0-rc.1` for a prerelease.
 
 To publish an existing tag, run the release workflow from the default branch and enter the tag.
 

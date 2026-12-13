@@ -1,7 +1,7 @@
 using System.Linq;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class BatchingTests
     {

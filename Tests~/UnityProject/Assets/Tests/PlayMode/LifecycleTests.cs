@@ -3,13 +3,13 @@ using System.Collections;
 using System.Text.RegularExpressions;
 using System.Threading;
 using NUnit.Framework;
-using PlayEarnSdk;
+using PlayTokenSdk;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
-namespace PlayEarnSdkTests
+namespace PlayTokenSdkTests
 {
     [Timeout(60000)]
     public sealed class LifecycleTests : ScriptedTest
@@ -18,28 +18,28 @@ namespace PlayEarnSdkTests
         public IEnumerator InitCreatesOneHostThatSurvivesASceneLoad()
         {
             var runnerScene = SceneManager.GetActiveScene();
-            var level = SceneManager.CreateScene("PlayEarnLevel" + Guid.NewGuid().ToString("N"));
+            var level = SceneManager.CreateScene("PlayTokenLevel" + Guid.NewGuid().ToString("N"));
             SceneManager.SetActiveScene(level);
             var sentinel = new GameObject("SceneSentinel");
             Assert.AreEqual(level, sentinel.scene);
 
-            PlayEarn.Init(apiKey, Options());
+            PlayToken.Init(apiKey, Options());
             Assert.AreEqual(1, Sdk.Hosts().Count);
             var host = Sdk.Host();
             Assert.AreEqual("DontDestroyOnLoad", host.scene.name);
 
-            var next = SceneManager.CreateScene("PlayEarnNextLevel" + Guid.NewGuid().ToString("N"));
+            var next = SceneManager.CreateScene("PlayTokenNextLevel" + Guid.NewGuid().ToString("N"));
             SceneManager.SetActiveScene(next);
             yield return SceneManager.UnloadSceneAsync(level);
             yield return null;
 
             Assert.IsTrue(sentinel == null, "the level was not unloaded");
-            Assert.IsTrue(host != null, "the PlayEarn GameObject did not survive the scene change");
+            Assert.IsTrue(host != null, "the PlayToken GameObject did not survive the scene change");
             Assert.AreEqual(1, Sdk.Hosts().Count);
-            yield return Sdk.Until(() => PlayEarn.PlayerId != null);
-            Assert.AreEqual("player-1", PlayEarn.PlayerId);
-            var id = PlayEarn.Track("after_scene_change");
-            var flush = PlayEarn.Flush();
+            yield return Sdk.Until(() => PlayToken.PlayerId != null);
+            Assert.AreEqual("player-1", PlayToken.PlayerId);
+            var id = PlayToken.Track("after_scene_change");
+            var flush = PlayToken.Flush();
             yield return Finish(flush);
             Assert.IsNull(Sdk.Done(flush, "Flush"));
             CollectionAssert.AreEqual(new[] { id }, server.To(ScriptedServer.Events)[0].EventIds());
@@ -56,20 +56,20 @@ namespace PlayEarnSdkTests
             var guests = server.To(ScriptedServer.Guest);
             Assert.AreEqual(1, guests.Count);
             var guest = guests[0];
-            Assert.AreEqual(apiKey, guest.Header("PlayEarn-Key"));
-            Assert.AreEqual("unity/" + PlayEarn.SdkVersion + "; platform=" + Application.platform, guest.Header("PlayEarn-Client"));
+            Assert.AreEqual(apiKey, guest.Header("PlayToken-Key"));
+            Assert.AreEqual("unity/" + PlayToken.SdkVersion + "; platform=" + Application.platform, guest.Header("PlayToken-Client"));
             if (Application.platform == RuntimePlatform.OSXEditor)
-                Assert.AreEqual("unity/" + PlayEarn.SdkVersion + "; platform=OSXEditor", guest.Header("PlayEarn-Client"));
+                Assert.AreEqual("unity/" + PlayToken.SdkVersion + "; platform=OSXEditor", guest.Header("PlayToken-Client"));
             Assert.IsNull(guest.Header("Authorization"));
-            Assert.AreEqual("1", guest.Header("PlayEarn-Attempt"));
-            StringAssert.IsMatch("^[0-9a-f]{32}$", guest.Header("PlayEarn-Request-Id"));
+            Assert.AreEqual("1", guest.Header("PlayToken-Attempt"));
+            StringAssert.IsMatch("^[0-9a-f]{32}$", guest.Header("PlayToken-Request-Id"));
             StringAssert.IsMatch("^00-[0-9a-f]{32}-[0-9a-f]{16}-01$", guest.Header("traceparent"));
-            StringAssert.IsMatch(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$", guest.Header("PlayEarn-Sent-At"));
+            StringAssert.IsMatch(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$", guest.Header("PlayToken-Sent-At"));
             Assert.AreEqual("", guest.Body);
 
             var stored = Prefs(SessionKey);
             Assert.AreEqual("{\"playerId\":\"player-1\",\"accessToken\":\"access-1\",\"refreshToken\":\"refresh-1\"}", stored);
-            Assert.AreEqual(0, PlayEarn.Queued);
+            Assert.AreEqual(0, PlayToken.Queued);
         }
 
         [UnityTest]
@@ -79,8 +79,8 @@ namespace PlayEarnSdkTests
             PlayerPrefs.Save();
 
             yield return Started(playerId: "stored-player");
-            var id = PlayEarn.Track("level_complete");
-            var flush = PlayEarn.Flush();
+            var id = PlayToken.Track("level_complete");
+            var flush = PlayToken.Flush();
             yield return Finish(flush);
 
             Assert.IsNull(Sdk.Done(flush, "Flush"));
@@ -94,47 +94,47 @@ namespace PlayEarnSdkTests
         [UnityTest]
         public IEnumerator ASecondInitIsIgnored()
         {
-            PlayEarn.Init(apiKey, Options());
-            PlayEarn.Init("pe_pk_test_editor_other", Options(flushAt: 1));
-            yield return Sdk.Until(() => PlayEarn.PlayerId != null);
+            PlayToken.Init(apiKey, Options());
+            PlayToken.Init("pt_pk_test_editor_other", Options(flushAt: 1));
+            yield return Sdk.Until(() => PlayToken.PlayerId != null);
             yield return Sdk.Seconds(0.3f);
 
             Assert.AreEqual(1, Sdk.Hosts().Count);
             var guests = server.To(ScriptedServer.Guest);
             Assert.AreEqual(1, guests.Count);
-            Assert.AreEqual(apiKey, guests[0].Header("PlayEarn-Key"));
-            PlayEarn.Track("one");
+            Assert.AreEqual(apiKey, guests[0].Header("PlayToken-Key"));
+            PlayToken.Track("one");
             yield return Sdk.Seconds(0.3f);
             Assert.AreEqual(0, server.Count(ScriptedServer.Events), "the second Init changed FlushAt");
-            Sdk.ClearPrefs("pe_pk_test_editor_other");
+            Sdk.ClearPrefs("pt_pk_test_editor_other");
         }
 
         [UnityTest]
         public IEnumerator InitWithBadInputLeavesNoHostAndCanBeRetried()
         {
-            var bad = new (string key, PlayEarnOptions options)[]
+            var bad = new (string key, PlayTokenOptions options)[]
             {
                 (null, Options()),
                 ("", Options()),
                 ("bad key", Options()),
                 ("café", Options()),
                 (apiKey, null),
-                (apiKey, new PlayEarnOptions()),
-                (apiKey, new PlayEarnOptions { ApiUrl = "not a url" }),
-                (apiKey, new PlayEarnOptions { ApiUrl = "ftp://127.0.0.1/" }),
-                (apiKey, new PlayEarnOptions { ApiUrl = "/v1/relative" }),
+                (apiKey, new PlayTokenOptions()),
+                (apiKey, new PlayTokenOptions { ApiUrl = "not a url" }),
+                (apiKey, new PlayTokenOptions { ApiUrl = "ftp://127.0.0.1/" }),
+                (apiKey, new PlayTokenOptions { ApiUrl = "/v1/relative" }),
             };
             foreach (var (key, options) in bad)
             {
-                PlayEarn.Init(key, options);
+                PlayToken.Init(key, options);
                 yield return null;
                 Assert.AreEqual(0, Sdk.Hosts().Count, "Init left a GameObject for key " + key + " and url " + options?.ApiUrl);
-                Assert.AreEqual("not_started", Sdk.Done(PlayEarn.Flush(), "Flush"));
-                Assert.IsNull(PlayEarn.PlayerId);
+                Assert.AreEqual("not_started", Sdk.Done(PlayToken.Flush(), "Flush"));
+                Assert.IsNull(PlayToken.PlayerId);
             }
             Assert.AreEqual(0, server.All().Count);
 
-            yield return Started(new PlayEarnOptions { ApiUrl = server.Url + "/", Debug = true });
+            yield return Started(new PlayTokenOptions { ApiUrl = server.Url + "/", Debug = true });
             Assert.AreEqual(1, Sdk.Hosts().Count);
             Assert.AreEqual(1, server.Count(ScriptedServer.Guest));
         }
@@ -145,7 +145,7 @@ namespace PlayEarnSdkTests
             Exception thrown = null;
             var worker = new Thread(() =>
             {
-                try { PlayEarn.Init(apiKey, Options()); }
+                try { PlayToken.Init(apiKey, Options()); }
                 catch (Exception e) { thrown = e; }
             });
             worker.Start();
@@ -154,7 +154,7 @@ namespace PlayEarnSdkTests
 
             Assert.IsNull(thrown);
             Assert.AreEqual(0, Sdk.Hosts().Count);
-            Assert.AreEqual("not_started", Sdk.Done(PlayEarn.Flush(), "Flush"));
+            Assert.AreEqual("not_started", Sdk.Done(PlayToken.Flush(), "Flush"));
             yield return Started();
         }
 
@@ -162,26 +162,26 @@ namespace PlayEarnSdkTests
         public IEnumerator DestroyingTheHostTurnsTheSdkOffUntilTheNextInit()
         {
             yield return Started();
-            PlayEarn.Track("queued_before_destroy");
-            Assert.AreEqual(1, PlayEarn.Queued);
+            PlayToken.Track("queued_before_destroy");
+            Assert.AreEqual(1, PlayToken.Queued);
 
             Object.Destroy(Sdk.Host());
             yield return null;
 
             Assert.AreEqual(0, Sdk.Hosts().Count);
-            Assert.IsNull(PlayEarn.PlayerId);
-            Assert.AreEqual(0, PlayEarn.Queued);
-            Assert.IsNull(PlayEarn.Track("after_destroy"));
-            Assert.AreEqual("not_started", Sdk.Done(PlayEarn.Flush(), "Flush"));
-            Assert.AreEqual("not_started", Sdk.Done(PlayEarn.GetRewards(), "GetRewards").Error);
+            Assert.IsNull(PlayToken.PlayerId);
+            Assert.AreEqual(0, PlayToken.Queued);
+            Assert.IsNull(PlayToken.Track("after_destroy"));
+            Assert.AreEqual("not_started", Sdk.Done(PlayToken.Flush(), "Flush"));
+            Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetRewards(), "GetRewards").Error);
             yield return Sdk.Seconds(0.2f);
             Assert.AreEqual(0, server.Count(ScriptedServer.Events));
 
             yield return Started();
             Assert.AreEqual(1, Sdk.Hosts().Count);
             Assert.AreEqual(1, server.Count(ScriptedServer.Guest), "the second Init should reuse the stored session");
-            var id = PlayEarn.Track("after_second_init");
-            var flush = PlayEarn.Flush();
+            var id = PlayToken.Track("after_second_init");
+            var flush = PlayToken.Flush();
             yield return Finish(flush);
             Assert.IsNull(Sdk.Done(flush, "Flush"));
             var events = server.To(ScriptedServer.Events);
@@ -194,8 +194,8 @@ namespace PlayEarnSdkTests
         {
             server.On(ScriptedServer.Events, new Reply { Status = 202, Body = "{\"results\":[]}", DelayMs = 1500 });
             yield return Started();
-            PlayEarn.Track("in_flight");
-            var flush = PlayEarn.Flush();
+            PlayToken.Track("in_flight");
+            var flush = PlayToken.Flush();
             yield return Sdk.Until(() => server.Count(ScriptedServer.Events) == 1);
             Object.Destroy(Sdk.Host());
             yield return Finish(flush);
@@ -208,8 +208,8 @@ namespace PlayEarnSdkTests
         {
             server.On(ScriptedServer.Events, Reply.Unavailable("2"));
             yield return Started();
-            PlayEarn.Track("waiting");
-            var flush = PlayEarn.Flush();
+            PlayToken.Track("waiting");
+            var flush = PlayToken.Flush();
             yield return Sdk.Until(() => server.Count(ScriptedServer.Events) == 1);
             yield return Sdk.Seconds(0.2f);
             Object.Destroy(Sdk.Host());
@@ -223,16 +223,16 @@ namespace PlayEarnSdkTests
         public IEnumerator ARefusedGuestCallStopsTheSdkForTheRun()
         {
             server.On(ScriptedServer.Guest, Reply.Error(401, "invalid_key"));
-            PlayEarn.Init(apiKey, Options());
+            PlayToken.Init(apiKey, Options());
             yield return Sdk.Until(() => server.Count(ScriptedServer.Guest) == 1);
             yield return Sdk.Seconds(0.2f);
 
-            Assert.IsNull(PlayEarn.PlayerId);
-            Assert.IsNull(PlayEarn.Track("after_refusal"));
-            var flush = PlayEarn.Flush();
+            Assert.IsNull(PlayToken.PlayerId);
+            Assert.IsNull(PlayToken.Track("after_refusal"));
+            var flush = PlayToken.Flush();
             yield return Finish(flush);
             Assert.AreEqual("disabled", Sdk.Done(flush, "Flush"));
-            Assert.AreEqual("disabled", Sdk.Done(PlayEarn.GetRewards(), "GetRewards").Error);
+            Assert.AreEqual("disabled", Sdk.Done(PlayToken.GetRewards(), "GetRewards").Error);
             Assert.AreEqual(1, server.Count(ScriptedServer.Guest));
             Assert.IsNull(Prefs(SessionKey));
         }
@@ -241,38 +241,38 @@ namespace PlayEarnSdkTests
         public IEnumerator AGuestCallThatFailsWithA503IsRetriedByTheNextFlush()
         {
             server.On(ScriptedServer.Guest, Reply.Unavailable(null));
-            PlayEarn.Init(apiKey, Options());
+            PlayToken.Init(apiKey, Options());
             yield return Sdk.Until(() => server.Count(ScriptedServer.Guest) == 1);
             yield return Sdk.Seconds(0.2f);
-            Assert.IsNull(PlayEarn.PlayerId);
+            Assert.IsNull(PlayToken.PlayerId);
 
-            var id = PlayEarn.Track("after_503");
-            var flush = PlayEarn.Flush();
+            var id = PlayToken.Track("after_503");
+            var flush = PlayToken.Flush();
             yield return Finish(flush);
 
             Assert.IsNull(Sdk.Done(flush, "Flush"));
             Assert.AreEqual(2, server.Count(ScriptedServer.Guest));
-            Assert.AreEqual("player-1", PlayEarn.PlayerId);
+            Assert.AreEqual("player-1", PlayToken.PlayerId);
             CollectionAssert.AreEqual(new[] { id }, server.To(ScriptedServer.Events)[0].EventIds());
         }
 
         [UnityTest]
         public IEnumerator SetEnabledFalseBeforeInitSendsNothingUntilTurnedOn()
         {
-            PlayEarn.SetEnabled(false);
-            PlayEarn.Init(apiKey, Options());
+            PlayToken.SetEnabled(false);
+            PlayToken.Init(apiKey, Options());
             yield return Sdk.Seconds(0.5f);
 
             Assert.AreEqual(1, Sdk.Hosts().Count);
             Assert.AreEqual(0, server.All().Count, "a disabled SDK created a guest player");
-            Assert.IsNull(PlayEarn.PlayerId);
-            Assert.IsNull(PlayEarn.Track("while_off"));
-            Assert.AreEqual("disabled", Sdk.Done(PlayEarn.Flush(), "Flush"));
+            Assert.IsNull(PlayToken.PlayerId);
+            Assert.IsNull(PlayToken.Track("while_off"));
+            Assert.AreEqual("disabled", Sdk.Done(PlayToken.Flush(), "Flush"));
 
-            PlayEarn.SetEnabled(true);
-            var id = PlayEarn.Track("after_on");
+            PlayToken.SetEnabled(true);
+            var id = PlayToken.Track("after_on");
             Assert.IsNotNull(id);
-            var flush = PlayEarn.Flush();
+            var flush = PlayToken.Flush();
             yield return Finish(flush);
             Assert.IsNull(Sdk.Done(flush, "Flush"));
             Assert.AreEqual(1, server.Count(ScriptedServer.Guest));
@@ -284,8 +284,8 @@ namespace PlayEarnSdkTests
         {
             server.Always(ScriptedServer.Events, Reply.Unavailable("60"));
             yield return Started();
-            var first = PlayEarn.Track("saved_one");
-            var second = PlayEarn.Track("saved_two", new System.Collections.Generic.Dictionary<string, object> { ["n"] = 2 });
+            var first = PlayToken.Track("saved_one");
+            var second = PlayToken.Track("saved_two", new System.Collections.Generic.Dictionary<string, object> { ["n"] = 2 });
 
             Sdk.Host().SendMessage("OnApplicationPause", true);
 
@@ -296,14 +296,14 @@ namespace PlayEarnSdkTests
             yield return Sdk.Until(() => server.To(ScriptedServer.Events).Exists(r => r.AnsweredMs > 0));
             yield return Sdk.Seconds(0.3f);
             Assert.AreEqual(1, server.Count(ScriptedServer.Events));
-            Assert.AreEqual(2, PlayEarn.Queued);
+            Assert.AreEqual(2, PlayToken.Queued);
 
             Object.Destroy(Sdk.Host());
             yield return null;
             Assert.AreEqual(saved, Prefs(QueueKey));
 
             server.Always(ScriptedServer.Events, request => Reply.Results(request));
-            PlayEarn.Init(apiKey, Options(flushIntervalMs: 100));
+            PlayToken.Init(apiKey, Options(flushIntervalMs: 100));
             yield return Sdk.Until(() => server.Count(ScriptedServer.Events) == 2);
 
             var events = server.To(ScriptedServer.Events);
@@ -313,7 +313,7 @@ namespace PlayEarnSdkTests
             Assert.AreEqual(1, server.Count(ScriptedServer.Guest));
             yield return Sdk.Until(() => Prefs(QueueKey) == "");
             Assert.AreEqual("", Prefs(QueueKey), "the saved queue was not cleared after delivery");
-            Assert.AreEqual(2, PlayEarn.Stats.Accepted);
+            Assert.AreEqual(2, PlayToken.Stats.Accepted);
         }
 
         [UnityTest]
@@ -321,7 +321,7 @@ namespace PlayEarnSdkTests
         {
             server.Always(ScriptedServer.Events, new Reply { Status = 503, Body = "{\"code\":\"unavailable\"}", RetryAfter = "60", DelayMs = 800 });
             yield return Started();
-            var id = PlayEarn.Track("saved_then_destroyed");
+            var id = PlayToken.Track("saved_then_destroyed");
             Sdk.Host().SendMessage("OnApplicationPause", true);
             var saved = Prefs(QueueKey);
             StringAssert.Contains(id, saved);
@@ -338,7 +338,7 @@ namespace PlayEarnSdkTests
         public IEnumerator FocusLossAndQuitSaveTheQueueAndFlush()
         {
             yield return Started();
-            var id = PlayEarn.Track("focus_event");
+            var id = PlayToken.Track("focus_event");
             var host = Sdk.Host();
 
             host.SendMessage("OnApplicationFocus", true);
@@ -353,7 +353,7 @@ namespace PlayEarnSdkTests
             CollectionAssert.AreEqual(new[] { id }, server.To(ScriptedServer.Events)[0].EventIds());
             Assert.AreEqual("", Prefs(QueueKey));
 
-            var quitId = PlayEarn.Track("quit_event");
+            var quitId = PlayToken.Track("quit_event");
             host.SendMessage("OnApplicationQuit");
             StringAssert.Contains(quitId, Prefs(QueueKey));
             yield return Sdk.Until(() => server.Count(ScriptedServer.Events) == 2);
@@ -365,20 +365,20 @@ namespace PlayEarnSdkTests
         {
             server.Always(ScriptedServer.Events, Reply.Unavailable("60"));
             yield return Started();
-            var id = PlayEarn.Track("to_forget");
+            var id = PlayToken.Track("to_forget");
             Sdk.Host().SendMessage("OnApplicationPause", true);
             StringAssert.Contains(id, Prefs(QueueKey));
 
-            PlayEarn.SetEnabled(false);
+            PlayToken.SetEnabled(false);
             yield return Sdk.Until(() => Prefs(QueueKey) == "");
             Assert.AreEqual("", Prefs(QueueKey));
-            Assert.AreEqual(0, PlayEarn.Queued);
+            Assert.AreEqual(0, PlayToken.Queued);
 
             Object.Destroy(Sdk.Host());
             yield return null;
-            PlayEarn.SetEnabled(true);
+            PlayToken.SetEnabled(true);
             server.Always(ScriptedServer.Events, request => Reply.Results(request));
-            PlayEarn.Init(apiKey, Options(flushIntervalMs: 50));
+            PlayToken.Init(apiKey, Options(flushIntervalMs: 50));
             yield return Sdk.Seconds(0.5f);
             Assert.AreEqual(1, server.Count(ScriptedServer.Events), "a forgotten event was sent again");
         }
@@ -392,15 +392,15 @@ namespace PlayEarnSdkTests
             try
             {
                 yield return Started();
-                PlayEarn.Track("logged");
-                var flush = PlayEarn.Flush();
+                PlayToken.Track("logged");
+                var flush = PlayToken.Flush();
                 yield return Finish(flush);
                 Assert.IsNull(Sdk.Done(flush, "Flush"));
             }
             finally { Application.logMessageReceivedThreaded -= collect; }
 
             string[] sdkLines;
-            lock (lines) sdkLines = lines.FindAll(l => l.StartsWith("[PlayEarn] ")).ToArray();
+            lock (lines) sdkLines = lines.FindAll(l => l.StartsWith("[PlayToken] ")).ToArray();
             Assert.IsNotEmpty(sdkLines);
             foreach (var line in sdkLines)
             {

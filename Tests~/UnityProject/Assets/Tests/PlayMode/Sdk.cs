@@ -4,16 +4,16 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using PlayEarnSdk;
+using PlayTokenSdk;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
-namespace PlayEarnSdkTests
+namespace PlayTokenSdkTests
 {
     public static class Sdk
     {
-        public const string HostName = "PlayEarn";
+        public const string HostName = "PlayToken";
 
         public static List<GameObject> Hosts() =>
             Resources.FindObjectsOfTypeAll<GameObject>().Where(g => g != null && g.name == HostName && g.scene.IsValid()).ToList();
@@ -24,14 +24,14 @@ namespace PlayEarnSdkTests
         {
             foreach (var host in Hosts()) Object.Destroy(host);
             yield return null;
-            PlayEarn.SetEnabled(true);
+            PlayToken.SetEnabled(true);
             Time.timeScale = 1;
         }
 
         public static void ClearPrefs(string apiKey)
         {
-            PlayerPrefs.DeleteKey("playearn.session." + apiKey);
-            PlayerPrefs.DeleteKey("playearn.queue." + apiKey);
+            PlayerPrefs.DeleteKey("playtoken.session." + apiKey);
+            PlayerPrefs.DeleteKey("playtoken.queue." + apiKey);
             PlayerPrefs.Save();
         }
 
@@ -65,14 +65,14 @@ namespace PlayEarnSdkTests
         protected ScriptedServer server;
         protected string apiKey;
 
-        protected string SessionKey => "playearn.session." + apiKey;
-        protected string QueueKey => "playearn.queue." + apiKey;
+        protected string SessionKey => "playtoken.session." + apiKey;
+        protected string QueueKey => "playtoken.queue." + apiKey;
 
         [UnitySetUp]
         public IEnumerator StartServer()
         {
             yield return Sdk.Reset();
-            apiKey = "pe_pk_test_editor_" + Guid.NewGuid().ToString("N");
+            apiKey = "pt_pk_test_editor_" + Guid.NewGuid().ToString("N");
             Sdk.ClearPrefs(apiKey);
             server = new ScriptedServer();
         }
@@ -86,14 +86,14 @@ namespace PlayEarnSdkTests
             Sdk.ClearPrefs(apiKey);
         }
 
-        protected PlayEarnOptions Options(int flushAt = 20, int flushIntervalMs = 60000, int retryBaseMs = 1) =>
-            new PlayEarnOptions { ApiUrl = server.Url, FlushAt = flushAt, FlushIntervalMs = flushIntervalMs, RetryBaseMs = retryBaseMs, Debug = true };
+        protected PlayTokenOptions Options(int flushAt = 20, int flushIntervalMs = 60000, int retryBaseMs = 1) =>
+            new PlayTokenOptions { ApiUrl = server.Url, FlushAt = flushAt, FlushIntervalMs = flushIntervalMs, RetryBaseMs = retryBaseMs, Debug = true };
 
-        protected IEnumerator Started(PlayEarnOptions options = null, string playerId = "player-1")
+        protected IEnumerator Started(PlayTokenOptions options = null, string playerId = "player-1")
         {
-            PlayEarn.Init(apiKey, options ?? Options());
-            yield return Sdk.Until(() => PlayEarn.PlayerId == playerId);
-            Assert.AreEqual(playerId, PlayEarn.PlayerId, "Init did not get a session");
+            PlayToken.Init(apiKey, options ?? Options());
+            yield return Sdk.Until(() => PlayToken.PlayerId == playerId);
+            Assert.AreEqual(playerId, PlayToken.PlayerId, "Init did not get a session");
         }
 
         protected IEnumerator Finish<T>(Task<T> task, float seconds = 10f)

@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Linq;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class EnvelopeTests
     {
@@ -27,17 +27,17 @@ namespace PlayEarnUnitTests
             Assert.That(requests.Select(r => r.Path), Is.EqualTo(new[] { Paths.Guest, Paths.Events, Paths.Rewards, Paths.Handoff, Paths.Spend }));
             foreach (var request in requests)
             {
-                Assert.That(request.Header("PlayEarn-Client"), Is.EqualTo("unit/1.0; platform=Test"));
-                Assert.That(request.Header("PlayEarn-Request-Id"), Does.Match(RequestIdPattern));
-                Assert.That(request.Header("PlayEarn-Attempt"), Is.EqualTo("1"));
-                Assert.That(request.Header("PlayEarn-Sent-At"), Does.Match(SentAtPattern));
-                var sentAt = DateTime.ParseExact(request.Header("PlayEarn-Sent-At"), "yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+                Assert.That(request.Header("PlayToken-Client"), Is.EqualTo("unit/1.0; platform=Test"));
+                Assert.That(request.Header("PlayToken-Request-Id"), Does.Match(RequestIdPattern));
+                Assert.That(request.Header("PlayToken-Attempt"), Is.EqualTo("1"));
+                Assert.That(request.Header("PlayToken-Sent-At"), Does.Match(SentAtPattern));
+                var sentAt = DateTime.ParseExact(request.Header("PlayToken-Sent-At"), "yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
                 Assert.That(sentAt, Is.InRange(before, after));
                 Assert.That(request.Header("traceparent"), Does.Match(TraceparentPattern));
                 Assert.That(request.Url, Is.EqualTo(ScriptedPlatform.ApiUrl + request.Path));
             }
             Assert.That(requests.Select(r => r.Header("traceparent")), Is.Unique);
-            Assert.That(requests.Select(r => r.Header("PlayEarn-Request-Id")), Is.Unique);
+            Assert.That(requests.Select(r => r.Header("PlayToken-Request-Id")), Is.Unique);
             Assert.That(requests.Select(r => r.Method), Is.EqualTo(new[] { "POST", "POST", "GET", "POST", "POST" }));
         }
 
@@ -70,20 +70,20 @@ namespace PlayEarnUnitTests
             h.Run(h.Client.Rewards());
 
             var guest = h.Platform.RequestsTo(Paths.Guest).Single();
-            Assert.That(guest.Header("PlayEarn-Key"), Is.EqualTo(Harness.Key));
+            Assert.That(guest.Header("PlayToken-Key"), Is.EqualTo(Harness.Key));
             Assert.That(guest.Headers.ContainsKey("Authorization"), Is.False);
             Assert.That(guest.Body, Is.Null);
 
             var refresh = h.Platform.RequestsTo(Paths.Refresh).Single();
             Assert.That(refresh.Headers.ContainsKey("Authorization"), Is.False);
-            Assert.That(refresh.Headers.ContainsKey("PlayEarn-Key"), Is.False);
+            Assert.That(refresh.Headers.ContainsKey("PlayToken-Key"), Is.False);
             Assert.That((string)refresh.Json["refreshToken"], Is.EqualTo("rt-1"));
 
             var events = h.Events;
             Assert.That(events.Select(e => e.Header("Authorization")), Is.EqualTo(new[] { "Bearer at-1", "Bearer at-r-1" }));
             Assert.That(h.Platform.RequestsTo(Paths.Rewards).Single().Header("Authorization"), Is.EqualTo("Bearer at-r-1"));
             foreach (var request in h.Platform.Requests.Where(r => r.Path != Paths.Guest))
-                Assert.That(request.Headers.ContainsKey("PlayEarn-Key"), Is.False, request.Path);
+                Assert.That(request.Headers.ContainsKey("PlayToken-Key"), Is.False, request.Path);
         }
 
         [Test]
@@ -97,8 +97,8 @@ namespace PlayEarnUnitTests
 
             var events = h.Events;
             Assert.That(events, Has.Count.EqualTo(3));
-            Assert.That(events.Select(e => e.Header("PlayEarn-Request-Id")).Distinct().Count(), Is.EqualTo(1));
-            Assert.That(events.Select(e => e.Header("PlayEarn-Attempt")), Is.EqualTo(new[] { "1", "2", "3" }));
+            Assert.That(events.Select(e => e.Header("PlayToken-Request-Id")).Distinct().Count(), Is.EqualTo(1));
+            Assert.That(events.Select(e => e.Header("PlayToken-Attempt")), Is.EqualTo(new[] { "1", "2", "3" }));
             Assert.That(events.Select(e => e.Header("traceparent")), Is.Unique);
             Assert.That(events.Select(e => e.Body).Distinct().Count(), Is.EqualTo(1));
         }
@@ -112,12 +112,12 @@ namespace PlayEarnUnitTests
 
             var events = h.Events;
             Assert.That(events, Has.Count.EqualTo(3));
-            Assert.That(events[0].Header("PlayEarn-Request-Id"), Is.EqualTo(events[1].Header("PlayEarn-Request-Id")));
-            Assert.That(events[2].Header("PlayEarn-Request-Id"), Is.Not.EqualTo(events[0].Header("PlayEarn-Request-Id")));
-            Assert.That(events.Select(e => e.Header("PlayEarn-Attempt")), Is.EqualTo(new[] { "1", "2", "1" }));
+            Assert.That(events[0].Header("PlayToken-Request-Id"), Is.EqualTo(events[1].Header("PlayToken-Request-Id")));
+            Assert.That(events[2].Header("PlayToken-Request-Id"), Is.Not.EqualTo(events[0].Header("PlayToken-Request-Id")));
+            Assert.That(events.Select(e => e.Header("PlayToken-Attempt")), Is.EqualTo(new[] { "1", "2", "1" }));
             var refresh = h.Platform.RequestsTo(Paths.Refresh).Single();
-            Assert.That(refresh.Header("PlayEarn-Attempt"), Is.EqualTo("1"));
-            Assert.That(refresh.Header("PlayEarn-Request-Id"), Is.Not.EqualTo(events[0].Header("PlayEarn-Request-Id")));
+            Assert.That(refresh.Header("PlayToken-Attempt"), Is.EqualTo("1"));
+            Assert.That(refresh.Header("PlayToken-Request-Id"), Is.Not.EqualTo(events[0].Header("PlayToken-Request-Id")));
         }
 
         [Test]

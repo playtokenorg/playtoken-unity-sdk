@@ -7,9 +7,9 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using PlayEarnSdk;
+using PlayTokenSdk;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     static class Paths
     {
@@ -60,10 +60,10 @@ namespace PlayEarnUnitTests
 
     sealed class Held
     {
-        readonly TaskCompletionSource<PlayEarnResponse> source = new TaskCompletionSource<PlayEarnResponse>();
+        readonly TaskCompletionSource<PlayTokenResponse> source = new TaskCompletionSource<PlayTokenResponse>();
         internal ScriptedPlatform Platform;
         public Request Request { get; internal set; }
-        public Task<PlayEarnResponse> Task => source.Task;
+        public Task<PlayTokenResponse> Task => source.Task;
         public bool Started => Request != null;
 
         public void Release(Answer answer = null)
@@ -93,7 +93,7 @@ namespace PlayEarnUnitTests
         public int EventCount => Events?.Count ?? 0;
     }
 
-    sealed class ScriptedPlatform : IPlayEarnPlatform
+    sealed class ScriptedPlatform : IPlayTokenPlatform
     {
         public const string ApiUrl = "http://api.test";
 
@@ -164,7 +164,7 @@ namespace PlayEarnUnitTests
             return held;
         }
 
-        public Task<PlayEarnResponse> Send(string method, string url, Dictionary<string, string> headers, string body)
+        public Task<PlayTokenResponse> Send(string method, string url, Dictionary<string, string> headers, string body)
         {
             var request = new Request
             {
@@ -197,19 +197,19 @@ namespace PlayEarnUnitTests
                     return null;
                 case Fault.NullResult:
                     Complete(request, null);
-                    return Task.FromResult<PlayEarnResponse>(null);
+                    return Task.FromResult<PlayTokenResponse>(null);
                 case Fault.Faulted:
                     Complete(request, null);
-                    return Task.FromException<PlayEarnResponse>(new InvalidOperationException("faulted"));
+                    return Task.FromException<PlayTokenResponse>(new InvalidOperationException("faulted"));
                 default:
                     return Task.FromResult(Complete(request, answer));
             }
         }
 
-        internal PlayEarnResponse Complete(Request request, Answer answer)
+        internal PlayTokenResponse Complete(Request request, Answer answer)
         {
             lock (gate) if (request.Path == Paths.Events) eventsInFlight--;
-            return answer == null ? null : new PlayEarnResponse { Status = answer.Status, Body = answer.BodyFor(request), RetryAfter = answer.RetryAfter };
+            return answer == null ? null : new PlayTokenResponse { Status = answer.Status, Body = answer.BodyFor(request), RetryAfter = answer.RetryAfter };
         }
 
         internal Answer Default(Request request)
@@ -307,29 +307,29 @@ namespace PlayEarnUnitTests
 
     sealed class Harness
     {
-        public const string Key = "pe_pk_test_unit";
-        public const string SessionKey = "playearn.session." + Key;
-        public const string QueueKey = "playearn.queue." + Key;
+        public const string Key = "pt_pk_test_unit";
+        public const string SessionKey = "playtoken.session." + Key;
+        public const string QueueKey = "playtoken.queue." + Key;
         public const int LongInterval = 3_600_000;
 
         public readonly ScriptedPlatform Platform;
-        public readonly PlayEarnClient Client;
-        public readonly PlayEarnOptions Options;
+        public readonly PlayTokenClient Client;
+        public readonly PlayTokenOptions Options;
         public readonly ManualContext TestThread = new ManualContext();
 
-        public Harness(Action<PlayEarnOptions> configure = null, ScriptedPlatform platform = null, SynchronizationContext context = null)
+        public Harness(Action<PlayTokenOptions> configure = null, ScriptedPlatform platform = null, SynchronizationContext context = null)
         {
-            Options = new PlayEarnOptions { ApiUrl = ScriptedPlatform.ApiUrl, FlushAt = 20, FlushIntervalMs = LongInterval, RetryBaseMs = 1000, Debug = true };
+            Options = new PlayTokenOptions { ApiUrl = ScriptedPlatform.ApiUrl, FlushAt = 20, FlushIntervalMs = LongInterval, RetryBaseMs = 1000, Debug = true };
             configure?.Invoke(Options);
             Platform = platform ?? new ScriptedPlatform();
             SynchronizationContext.SetSynchronizationContext(context);
-            try { Client = PlayEarnClient.Create(Key, Options, Platform); }
+            try { Client = PlayTokenClient.Create(Key, Options, Platform); }
             finally { SynchronizationContext.SetSynchronizationContext(TestThread); }
             Platform.Wake = TestThread.Pump;
             Assert.That(Client, Is.Not.Null);
         }
 
-        public static Harness Started(Action<PlayEarnOptions> configure = null, ScriptedPlatform platform = null)
+        public static Harness Started(Action<PlayTokenOptions> configure = null, ScriptedPlatform platform = null)
         {
             var harness = new Harness(configure, platform);
             Assert.That(harness.Run(harness.Client.Start()), Is.Null);

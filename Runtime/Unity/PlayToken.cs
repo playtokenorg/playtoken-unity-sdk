@@ -3,35 +3,35 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
 
-namespace PlayEarnSdk
+namespace PlayTokenSdk
 {
     /// <summary>The PlayToken SDK. Call <see cref="Init"/> once, then <see cref="Track"/> the events you choose.</summary>
     /// <remarks>
     /// No call throws into your game and no returned task faults. Failures come back as error codes, in the
     /// <c>Error</c> property of a result or as the result of <see cref="Flush"/>. Turn on
-    /// <see cref="PlayEarnOptions.Debug"/> to see why a call did nothing.
+    /// <see cref="PlayTokenOptions.Debug"/> to see why a call did nothing.
     /// </remarks>
-    public static class PlayEarn
+    public static class PlayToken
     {
         const string NotStarted = "not_started", InternalError = "internal_error";
-        static PlayEarnClient client;
+        static PlayTokenClient client;
         static bool enabled = true, debug;
 
-        /// <summary>The version of this SDK. It is sent in the <c>PlayEarn-Client</c> header.</summary>
-        public static string SdkVersion => PlayEarnClient.Version;
+        /// <summary>The version of this SDK. It is sent in the <c>PlayToken-Client</c> header.</summary>
+        public static string SdkVersion => PlayTokenClient.Version;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { client = null; enabled = true; debug = false; }
 
         /// <summary>Starts the SDK. Call it once, on the main thread, in Play Mode or a player.</summary>
-        /// <param name="apiKey">Your publishable key, such as <c>pe_pk_test_...</c>. Printable ASCII only.</param>
-        /// <param name="options">The settings. <see cref="PlayEarnOptions.ApiUrl"/> is required.</param>
+        /// <param name="apiKey">Your publishable key, such as <c>pt_pk_test_...</c>. Printable ASCII only.</param>
+        /// <param name="options">The settings. <see cref="PlayTokenOptions.ApiUrl"/> is required.</param>
         /// <remarks>
         /// Bad input does nothing, and you can then call <c>Init</c> again. After a successful call, later calls are ignored.
         /// <c>Init</c> sends again the events an earlier run saved when the app was paused or quit, and creates a guest
         /// player if none is stored on the device, in local legacy mode.
         /// </remarks>
-        public static void Init(string apiKey, PlayEarnOptions options)
+        public static void Init(string apiKey, PlayTokenOptions options)
         {
             try
             {
@@ -42,10 +42,10 @@ namespace PlayEarnSdk
                     Report("Init works only in Play Mode or a player");
                     return;
                 }
-                var host = new GameObject("PlayEarn");
+                var host = new GameObject("PlayToken");
                 UnityEngine.Object.DontDestroyOnLoad(host);
-                var runner = host.AddComponent<PlayEarnRunner>();
-                client = runner.Core = PlayEarnClient.Create(apiKey, options, runner);
+                var runner = host.AddComponent<PlayTokenRunner>();
+                client = runner.Core = PlayTokenClient.Create(apiKey, options, runner);
                 if (client == null)
                 {
                     Report("Init needs a printable API key, options and an http or https ApiUrl");
@@ -79,12 +79,12 @@ namespace PlayEarnSdk
         }
 
         /// <summary>Counts of what the server did with this run's events. All zero before <see cref="Init"/>.</summary>
-        public static PlayEarnStats Stats
+        public static PlayTokenStats Stats
         {
             get
             {
-                try { return client?.Stats ?? new PlayEarnStats(); }
-                catch (Exception e) { Report(e.Message); return new PlayEarnStats(); }
+                try { return client?.Stats ?? new PlayTokenStats(); }
+                catch (Exception e) { Report(e.Message); return new PlayTokenStats(); }
             }
         }
 
@@ -102,7 +102,7 @@ namespace PlayEarnSdk
         /// <param name="enabled">False drops every queued event, including any saved by an earlier run, and ignores later <see cref="Track"/> calls.</param>
         public static void SetEnabled(bool enabled)
         {
-            try { PlayEarn.enabled = enabled; if (client != null) client.Enabled = enabled; }
+            try { PlayToken.enabled = enabled; if (client != null) client.Enabled = enabled; }
             catch (Exception e) { Report(e.Message); }
         }
 
@@ -121,17 +121,17 @@ namespace PlayEarnSdk
         }
 
         /// <summary>Reads the player's rewards. Makes one attempt and never retries.</summary>
-        public static Task<PlayEarnRewards> GetRewards() => Ask(c => c.Rewards(), code => new PlayEarnRewards { Error = code });
+        public static Task<PlayTokenRewards> GetRewards() => Ask(c => c.Rewards(), code => new PlayTokenRewards { Error = code });
 
         /// <summary>Gets a one-time link that opens the player portal signed in as this player.</summary>
-        public static Task<PlayEarnPortalLink> GetPortalLink() => Ask(c => c.PortalLink(), code => new PlayEarnPortalLink { Error = code });
+        public static Task<PlayTokenPortalLink> GetPortalLink() => Ask(c => c.PortalLink(), code => new PlayTokenPortalLink { Error = code });
 
         /// <summary>Spends the player's points. Spending again with the same idempotency key never spends twice.</summary>
         /// <param name="amount">Digits only, in base units, such as <c>"50"</c>.</param>
         /// <param name="reason">Optional text stored with the spend, such as <c>shop.sword</c>.</param>
         /// <param name="idempotencyKey">A key unique to this purchase, such as your order id. Must not be empty.</param>
-        public static Task<PlayEarnSpend> SpendPoints(string amount, string reason, string idempotencyKey) =>
-            Ask(c => c.SpendPoints(amount, reason, idempotencyKey), code => new PlayEarnSpend { Error = code });
+        public static Task<PlayTokenSpend> SpendPoints(string amount, string reason, string idempotencyKey) =>
+            Ask(c => c.SpendPoints(amount, reason, idempotencyKey), code => new PlayTokenSpend { Error = code });
 
         /// <summary>Gets a portal link and opens it with <c>Application.OpenURL</c>. Call it from the main thread.</summary>
         /// <remarks>On WebGL a popup blocker may stop it, because the link opens after a network round trip. Call <see cref="GetPortalLink"/> early and open the URL from your own click handler instead.</remarks>
@@ -141,10 +141,10 @@ namespace PlayEarnSdk
             catch (Exception e) { Report(e.Message); }
         }
 
-        internal static void Release(PlayEarnClient released) { if (ReferenceEquals(client, released)) client = null; }
+        internal static void Release(PlayTokenClient released) { if (ReferenceEquals(client, released)) client = null; }
 
         /// <summary>Creates an approval request for the game to display where it chooses.</summary>
-        public static Task<PlayEarnSignIn> BeginSignIn() => Ask(c => c.BeginSignIn(), code => new PlayEarnSignIn { Error = code });
+        public static Task<PlayTokenSignIn> BeginSignIn() => Ask(c => c.BeginSignIn(), code => new PlayTokenSignIn { Error = code });
 
         /// <summary>Checks for approval once. Null means the player received a game session.</summary>
         public static Task<string> CompleteSignIn() => Ask(c => c.CompleteSignIn(), code => code);
@@ -158,15 +158,15 @@ namespace PlayEarnSdk
         /// <summary>Clears the capture credential and discards unsent capture events on this client.</summary>
         public static void StopTestCapture() { try { client?.StopTestCapture(); } catch (Exception e) { Report(e.Message); } }
 
-        internal static void Report(string message) { if (debug) Debug.Log("[PlayEarn] " + message); }
+        internal static void Report(string message) { if (debug) Debug.Log("[PlayToken] " + message); }
 
-        static Task<T> Ask<T>(Func<PlayEarnClient, Task<T>> ask, Func<string, T> failed)
+        static Task<T> Ask<T>(Func<PlayTokenClient, Task<T>> ask, Func<string, T> failed)
         {
             try { return client != null ? ask(client) : Task.FromResult(failed(NotStarted)); }
             catch (Exception e) { Report(e.Message); return Task.FromResult(failed(InternalError)); }
         }
 
-        static async void Open(Task<PlayEarnPortalLink> linking)
+        static async void Open(Task<PlayTokenPortalLink> linking)
         {
             try
             {

@@ -56,9 +56,9 @@ jobs:
       - env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python3 .github/scripts/pack.py ".temp/release/com.playearn.sdk-$VERSION.tgz"
+          python3 .github/scripts/pack.py ".temp/release/com.playtoken.sdk-$VERSION.tgz"
           cd .temp/release
-          sha256sum "com.playearn.sdk-$VERSION.tgz" > SHA256SUMS
+          sha256sum "com.playtoken.sdk-$VERSION.tgz" > SHA256SUMS
       - env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |

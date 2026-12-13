@@ -1,9 +1,9 @@
 using System.Linq;
 using System.Threading;
 using NUnit.Framework;
-using PlayEarnSdk;
+using PlayTokenSdk;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class LinkedCaptureTests
     {
@@ -12,8 +12,8 @@ namespace PlayEarnUnitTests
         const string Session = "{\"playerId\":\"verified\",\"tokens\":{\"accessToken\":\"linked\",\"refreshToken\":\"rotate\"}}";
         const string CaptureSession = "{\"runId\":\"run\",\"accessToken\":\"capture\"}";
 
-        static Harness Linked() => Harness.Started(o => o.Mode = PlayEarnMode.Linked);
-        static Harness Capturing() => Harness.Started(o => o.Mode = PlayEarnMode.Capture);
+        static Harness Linked() => Harness.Started(o => o.Mode = PlayTokenMode.Linked);
+        static Harness Capturing() => Harness.Started(o => o.Mode = PlayTokenMode.Capture);
 
         static void Connect(Harness h)
         {
@@ -66,7 +66,7 @@ namespace PlayEarnUnitTests
             h.Client.Persist();
             h.Client.Stop();
 
-            var restored = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            var restored = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
             Assert.That(restored.Client.Queued, Is.Zero);
             restored.Platform.Reply(Begin, Answer.Of(200, Request));
             restored.Platform.Reply(Poll, Answer.Of(200, Session.Replace("verified", "another-player")));
@@ -75,7 +75,7 @@ namespace PlayEarnUnitTests
             Assert.That(restored.Client.Queued, Is.Zero);
             restored.Client.Stop();
 
-            var original = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            var original = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
             Connect(original);
             Assert.That(original.Client.Queued, Is.EqualTo(1));
             Assert.That(original.Run(original.Client.Flush()), Is.Null);
@@ -90,7 +90,7 @@ namespace PlayEarnUnitTests
             var before = prior.Client.Track("before.opt_out");
             prior.Client.Persist();
             prior.Client.Stop();
-            var restored = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(prior.Platform.Store));
+            var restored = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(prior.Platform.Store));
 
             restored.Client.Enabled = false;
             restored.Client.Enabled = true;
@@ -118,7 +118,7 @@ namespace PlayEarnUnitTests
             h.Client.Persist();
             h.Client.Stop();
 
-            var restarted = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            var restarted = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
             Connect(restarted);
             Assert.That(restarted.Run(restarted.Client.Flush()), Is.Null);
             Assert.That(restarted.SentIds, Is.EqualTo(new[] { after }));
@@ -130,7 +130,7 @@ namespace PlayEarnUnitTests
             var old = Linked();
             Connect(old);
             old.Client.Track("stale");
-            var newer = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(old.Platform.Store));
+            var newer = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(old.Platform.Store));
             newer.Client.Enabled = false;
             newer.Client.Enabled = true;
             Connect(newer);
@@ -138,7 +138,7 @@ namespace PlayEarnUnitTests
             newer.Client.Persist();
             old.Client.Persist();
 
-            var restored = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(old.Platform.Store));
+            var restored = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(old.Platform.Store));
             Connect(restored);
             Assert.That(restored.Run(restored.Client.Flush()), Is.Null);
             Assert.That(restored.SentIds, Is.EqualTo(new[] { fresh }));
@@ -163,7 +163,7 @@ namespace PlayEarnUnitTests
         public void OptOutOnThePlatformContextPersistsBeforeTheGameContinues()
         {
             var context = new ManualContext();
-            var h = new Harness(o => o.Mode = PlayEarnMode.Linked, context: context);
+            var h = new Harness(o => o.Mode = PlayTokenMode.Linked, context: context);
             SynchronizationContext.SetSynchronizationContext(context);
             try
             {
@@ -245,12 +245,12 @@ namespace PlayEarnUnitTests
             Assert.That(h.Events, Is.Empty);
         }
 
-        [TestCase(PlayEarnMode.Linked)]
-        [TestCase(PlayEarnMode.Capture)]
-        public void StoppingDuringPairingOrSignInLeavesTheSdkWithoutASession(PlayEarnMode mode)
+        [TestCase(PlayTokenMode.Linked)]
+        [TestCase(PlayTokenMode.Capture)]
+        public void StoppingDuringPairingOrSignInLeavesTheSdkWithoutASession(PlayTokenMode mode)
         {
             var h = Harness.Started(o => o.Mode = mode);
-            if (mode == PlayEarnMode.Linked)
+            if (mode == PlayTokenMode.Linked)
             {
                 var begin = h.Platform.Hold(Begin);
                 var requested = h.Client.BeginSignIn();

@@ -1,7 +1,0 @@
-{
-  "name": "PlayEarn.Unity",
-  "rootNamespace": "PlayEarnSdk",
-  "references": ["PlayEarn.Core"],
-  "autoReferenced": true,
-  "noEngineReferences": false
-}

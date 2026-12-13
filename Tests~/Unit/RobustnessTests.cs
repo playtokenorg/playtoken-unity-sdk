@@ -7,13 +7,13 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using PlayEarnSdk;
+using PlayTokenSdk;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class CreateTests
     {
-        static PlayEarnOptions Options(string url) => new PlayEarnOptions { ApiUrl = url };
+        static PlayTokenOptions Options(string url) => new PlayTokenOptions { ApiUrl = url };
 
         [TestCase(null)]
         [TestCase("")]
@@ -24,7 +24,7 @@ namespace PlayEarnUnitTests
         [TestCase("key\u007f")]
         public void ABadKeyGivesNoClient(string key)
         {
-            Assert.That(PlayEarnClient.Create(key, Options("http://api.test"), new ScriptedPlatform()), Is.Null);
+            Assert.That(PlayTokenClient.Create(key, Options("http://api.test"), new ScriptedPlatform()), Is.Null);
         }
 
         [TestCase(null)]
@@ -38,14 +38,14 @@ namespace PlayEarnUnitTests
         [TestCase("file:///tmp/x")]
         public void ABadApiUrlGivesNoClient(string url)
         {
-            Assert.That(PlayEarnClient.Create(Harness.Key, Options(url), new ScriptedPlatform()), Is.Null);
+            Assert.That(PlayTokenClient.Create(Harness.Key, Options(url), new ScriptedPlatform()), Is.Null);
         }
 
         [Test]
         public void MissingOptionsOrPlatformGiveNoClient()
         {
-            Assert.That(PlayEarnClient.Create(Harness.Key, null, new ScriptedPlatform()), Is.Null);
-            Assert.That(PlayEarnClient.Create(Harness.Key, Options("http://api.test"), null), Is.Null);
+            Assert.That(PlayTokenClient.Create(Harness.Key, null, new ScriptedPlatform()), Is.Null);
+            Assert.That(PlayTokenClient.Create(Harness.Key, Options("http://api.test"), null), Is.Null);
         }
 
         [TestCase("http://localhost:8080")]
@@ -53,13 +53,13 @@ namespace PlayEarnUnitTests
         [TestCase("HTTPS://API.TEST")]
         public void AValidKeyAndUrlGiveAClient(string url)
         {
-            Assert.That(PlayEarnClient.Create("pe_pk_test_~!", Options(url), new ScriptedPlatform()), Is.Not.Null);
+            Assert.That(PlayTokenClient.Create("pt_pk_test_~!", Options(url), new ScriptedPlatform()), Is.Not.Null);
         }
 
         [Test]
         public void TheDefaultsMatchTheReadme()
         {
-            var options = new PlayEarnOptions();
+            var options = new PlayTokenOptions();
 
             Assert.That(options.FlushAt, Is.EqualTo(20));
             Assert.That(options.FlushIntervalMs, Is.EqualTo(5000));
@@ -76,11 +76,11 @@ namespace PlayEarnUnitTests
             for (; directory != null && path == null; directory = directory.Parent)
             {
                 var candidate = Path.Combine(directory.FullName, "package.json");
-                if (File.Exists(candidate) && (string)JsonNode.Parse(File.ReadAllText(candidate))["name"] == "com.playearn.sdk") path = candidate;
+                if (File.Exists(candidate) && (string)JsonNode.Parse(File.ReadAllText(candidate))["name"] == "com.playtoken.sdk") path = candidate;
             }
 
             Assert.That(path, Is.Not.Null, "packages/sdk-unity/package.json not found above " + AppContext.BaseDirectory);
-            Assert.That(PlayEarnClient.Version, Is.EqualTo((string)JsonNode.Parse(File.ReadAllText(path))["version"]));
+            Assert.That(PlayTokenClient.Version, Is.EqualTo((string)JsonNode.Parse(File.ReadAllText(path))["version"]));
         }
     }
 
@@ -163,7 +163,7 @@ namespace PlayEarnUnitTests
             Assert.DoesNotThrow(() => h.Client.Track("a", new Dictionary<string, object> { ["v"] = 1 }));
             string flushCode = null;
             Assert.DoesNotThrow(() => flushCode = h.Run(h.Client.Flush()));
-            PlayEarnRewards rewards = null;
+            PlayTokenRewards rewards = null;
             Assert.DoesNotThrow(() => rewards = h.Run(h.Client.Rewards()));
             Assert.DoesNotThrow(() => h.Run(h.Client.PortalLink()));
             Assert.DoesNotThrow(() => h.Run(h.Client.SpendPoints("1", "r", "k")));

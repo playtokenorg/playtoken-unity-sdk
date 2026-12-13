@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class TrackTests
     {

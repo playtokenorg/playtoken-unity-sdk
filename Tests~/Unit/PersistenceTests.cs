@@ -3,7 +3,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class PersistenceTests
     {
@@ -17,7 +17,7 @@ namespace PlayEarnUnitTests
             return platform;
         }
 
-        static Harness Relaunch(Harness previous, System.Action<PlayEarnSdk.PlayEarnOptions> configure = null) =>
+        static Harness Relaunch(Harness previous, System.Action<PlayTokenSdk.PlayTokenOptions> configure = null) =>
             new Harness(configure, new ScriptedPlatform(previous.Platform.Store));
 
         static string EventJson(string id, string name) => "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"timestamp\":\"2026-12-11T12:00:00.000Z\"}";
@@ -313,7 +313,7 @@ namespace PlayEarnUnitTests
 
             h.Client.Persist();
 
-            Assert.That(h.Platform.Store.Keys, Is.EquivalentTo(new[] { Harness.SessionKey, "playearn.queue.pe_pk_test_unit" }));
+            Assert.That(h.Platform.Store.Keys, Is.EquivalentTo(new[] { Harness.SessionKey, "playtoken.queue.pt_pk_test_unit" }));
         }
     }
 }

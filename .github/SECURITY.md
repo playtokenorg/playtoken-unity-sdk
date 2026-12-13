@@ -10,7 +10,7 @@ Do not open a public issue. Report it privately through GitHub: open the Securit
 
 Include:
 
-- The SDK version (`PlayEarn.SdkVersion`), the Unity version and the platform.
+- The SDK version (`PlayToken.SdkVersion`), the Unity version and the platform.
 - What an attacker can do, and what they need first.
 - Steps or code that show it.
 
@@ -20,7 +20,7 @@ We aim to confirm we received it within 5 business days, and to agree a fix and 
 
 These are by design and documented in the README:
 
-- The publishable key (`pe_pk_...`) identifies the game's channel and ships in game builds. Linked mode requires separate player approval.
+- The publishable key (`pt_pk_...`) identifies the game's channel and ships in game builds. Linked mode requires separate player approval.
 - Legacy guest credentials and event queues saved to `PlayerPrefs` are readable by someone with access to the device. Linked and capture credentials stay in memory.
 - The SDK sends whatever event properties the game passes. Keeping personal data out of them is the game's job.
 

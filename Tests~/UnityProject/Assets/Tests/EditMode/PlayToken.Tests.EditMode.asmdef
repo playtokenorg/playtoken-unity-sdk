@@ -1,9 +1,9 @@
 {
-  "name": "PlayEarn.Tests.EditMode",
-  "rootNamespace": "PlayEarnSdkTests",
+  "name": "PlayToken.Tests.EditMode",
+  "rootNamespace": "PlayTokenSdkTests",
   "references": [
-    "PlayEarn.Core",
-    "PlayEarn.Unity",
+    "PlayToken.Core",
+    "PlayToken.Unity",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],

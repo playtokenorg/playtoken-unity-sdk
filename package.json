@@ -1,6 +1,6 @@
 {
-  "name": "com.playearn.sdk",
-  "version": "0.3.0",
+  "name": "com.playtoken.sdk",
+  "version": "0.4.0",
   "displayName": "PlayToken SDK",
   "description": "Send the gameplay events you choose from your Unity game to PlayToken, read the player's rewards and spend points. Engine-free core, no device identifiers, never throws into your game.",
   "unity": "2021.3",

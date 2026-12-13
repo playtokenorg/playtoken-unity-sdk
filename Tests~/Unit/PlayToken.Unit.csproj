@@ -4,12 +4,12 @@
     <Nullable>disable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <AssemblyName>PlayEarn.Unit</AssemblyName>
+    <AssemblyName>PlayToken.Unit</AssemblyName>
   </PropertyGroup>
   <PropertyGroup>
     <CollectCoverage>true</CollectCoverage>
     <IncludeTestAssembly>true</IncludeTestAssembly>
-    <Include>[PlayEarn.Unit]PlayEarnSdk.*</Include>
+    <Include>[PlayToken.Unit]PlayTokenSdk.*</Include>
     <CoverletOutputFormat>cobertura</CoverletOutputFormat>
     <CoverletOutput>$(MSBuildProjectDirectory)/obj/coverage/</CoverletOutput>
     <Threshold>99,98</Threshold>

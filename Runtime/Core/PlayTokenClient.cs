@@ -6,29 +6,29 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-[assembly: InternalsVisibleTo("PlayEarn.Unity")]
+[assembly: InternalsVisibleTo("PlayToken.Unity")]
 
-namespace PlayEarnSdk
+namespace PlayTokenSdk
 {
     /// <summary>Chooses which session and event endpoint the SDK uses.</summary>
-    public enum PlayEarnMode
+    public enum PlayTokenMode
     {
         /// <summary>Uses the local legacy guest fixture flow.</summary>
         Legacy,
-        /// <summary>Requires the player to approve PlayEarn sign-in.</summary>
+        /// <summary>Requires the player to approve PlayToken sign-in.</summary>
         Linked,
         /// <summary>Uses a developer capture code and records test events.</summary>
         Capture,
     }
 
     /// <summary>The hosted approval request. The SDK keeps the polling credential private.</summary>
-    public sealed class PlayEarnSignIn
+    public sealed class PlayTokenSignIn
     {
         /// <summary>Null on success, otherwise an error code.</summary>
         public string Error { get; internal set; }
         /// <summary>The code the game displays to the player.</summary>
         public string Code { get; internal set; }
-        /// <summary>The PlayEarn page where the player approves sign-in.</summary>
+        /// <summary>The PlayToken page where the player approves sign-in.</summary>
         public string VerificationUrl { get; internal set; }
         /// <summary>The request expiry as an RFC 3339 timestamp.</summary>
         public string ExpiresAt { get; internal set; }
@@ -36,16 +36,16 @@ namespace PlayEarnSdk
         public int IntervalSeconds { get; internal set; }
     }
 
-    /// <summary>Settings for <c>PlayEarn.Init</c>. Only <see cref="ApiUrl"/> is required.</summary>
+    /// <summary>Settings for <c>PlayToken.Init</c>. Only <see cref="ApiUrl"/> is required.</summary>
     /// <remarks>Marked serializable, so a MonoBehaviour can expose it as a field and you can edit it in the Inspector.</remarks>
     [Serializable]
-    public sealed class PlayEarnOptions
+    public sealed class PlayTokenOptions
     {
         /// <summary>The PlayToken API address, an absolute <c>http</c> or <c>https</c> URL. Use <c>https</c> in production builds. A trailing slash is removed.</summary>
         public string ApiUrl;
 
         /// <summary>Set to Linked for earning or Capture for recording test events. The default is Legacy for local fixtures.</summary>
-        public PlayEarnMode Mode;
+        public PlayTokenMode Mode;
 
         /// <summary>The number of queued events that starts a send, and the largest batch. Limited to 1 to 50. Default 20.</summary>
         public int FlushAt = 20;
@@ -56,13 +56,13 @@ namespace PlayEarnSdk
         /// <summary>The base wait, in milliseconds, of the exponential backoff between retries. Minimum 1. Default 1000.</summary>
         public int RetryBaseMs = 1000;
 
-        /// <summary>When true, the SDK writes what it does to the Unity console with the prefix <c>[PlayEarn]</c>. It never logs keys, tokens or request bodies.</summary>
+        /// <summary>When true, the SDK writes what it does to the Unity console with the prefix <c>[PlayToken]</c>. It never logs keys, tokens or request bodies.</summary>
         public bool Debug;
     }
 
-    /// <summary>The player's rewards, from <c>PlayEarn.GetRewards</c>.</summary>
+    /// <summary>The player's rewards, from <c>PlayToken.GetRewards</c>.</summary>
     /// <remarks>Amounts are strings that hold whole numbers in base units. <see cref="Decimals"/> says where the decimal point goes. A field the server did not send stays null.</remarks>
-    public sealed class PlayEarnRewards
+    public sealed class PlayTokenRewards
     {
         /// <summary>Null on success, otherwise an error code such as <c>network_error</c>. Check it before you read the other properties.</summary>
         public string Error { get; internal set; }
@@ -98,8 +98,8 @@ namespace PlayEarnSdk
         public int Decimals { get; internal set; }
     }
 
-    /// <summary>A one-time link to the player portal, from <c>PlayEarn.GetPortalLink</c>.</summary>
-    public sealed class PlayEarnPortalLink
+    /// <summary>A one-time link to the player portal, from <c>PlayToken.GetPortalLink</c>.</summary>
+    public sealed class PlayTokenPortalLink
     {
         /// <summary>Null on success, otherwise an error code. Check it before you read the other properties.</summary>
         public string Error { get; internal set; }
@@ -111,8 +111,8 @@ namespace PlayEarnSdk
         public string ExpiresAt { get; internal set; }
     }
 
-    /// <summary>The outcome of <c>PlayEarn.SpendPoints</c>.</summary>
-    public sealed class PlayEarnSpend
+    /// <summary>The outcome of <c>PlayToken.SpendPoints</c>.</summary>
+    public sealed class PlayTokenSpend
     {
         /// <summary>Null on success, otherwise an error code such as <c>insufficient_points</c>. Check it before you read the other properties.</summary>
         public string Error { get; internal set; }
@@ -124,8 +124,8 @@ namespace PlayEarnSdk
         public bool Duplicate { get; internal set; }
     }
 
-    /// <summary>Counts of what the server did with this run's events, from <c>PlayEarn.Stats</c>.</summary>
-    public sealed class PlayEarnStats
+    /// <summary>Counts of what the server did with this run's events, from <c>PlayToken.Stats</c>.</summary>
+    public sealed class PlayTokenStats
     {
         /// <summary>Events the server stored.</summary>
         public int Accepted { get; internal set; }
@@ -140,25 +140,25 @@ namespace PlayEarnSdk
         public int Retry { get; internal set; }
     }
 
-    internal interface IPlayEarnPlatform
+    internal interface IPlayTokenPlatform
     {
         string Client { get; }
-        Task<PlayEarnResponse> Send(string method, string url, Dictionary<string, string> headers, string body);
+        Task<PlayTokenResponse> Send(string method, string url, Dictionary<string, string> headers, string body);
         Task Delay(int milliseconds);
         string Load(string key);
         void Save(string key, string value);
         void Log(string message);
     }
 
-    internal sealed class PlayEarnResponse
+    internal sealed class PlayTokenResponse
     {
         public int Status;
         public string Body, RetryAfter;
     }
 
-    internal sealed class PlayEarnClient
+    internal sealed class PlayTokenClient
     {
-        internal const string Version = "0.3.0";
+        internal const string Version = "0.4.0";
         const int MaxQueue = 1000, MaxBatch = 50, MaxNameLength = 100, MaxPropertiesBytes = 8192, AttemptsPerFlush = 8, MaxWaitMs = 60000, MaxSavedChars = 262144;
         static readonly Task<string> Done = Task.FromResult<string>(null);
 
@@ -170,11 +170,11 @@ namespace PlayEarnSdk
         string queueKey, queueGeneration;
         readonly int flushAt, flushIntervalMs, retryBaseMs;
         readonly bool debug;
-        readonly PlayEarnMode mode;
+        readonly PlayTokenMode mode;
         bool changing;
         int sessionGeneration;
         string pollToken;
-        readonly IPlayEarnPlatform platform;
+        readonly IPlayTokenPlatform platform;
         readonly SynchronizationContext context = SynchronizationContext.Current;
         readonly SendOrPostCallback flushCallback, timerCallback, forgetCallback, retireLinkedCallback;
         bool enabled = true, stopped, timerArmed;
@@ -185,13 +185,13 @@ namespace PlayEarnSdk
         Batch pending;
         Task<string> flushing, sessionWork;
 
-        PlayEarnClient(string apiKey, PlayEarnOptions options, IPlayEarnPlatform platform)
+        PlayTokenClient(string apiKey, PlayTokenOptions options, IPlayTokenPlatform platform)
         {
             this.apiKey = apiKey;
             this.platform = platform;
             apiUrl = options.ApiUrl.TrimEnd('/');
-            storageKey = "playearn.session." + apiKey;
-            queuePrefix = "playearn.queue." + apiKey;
+            storageKey = "playtoken.session." + apiKey;
+            queuePrefix = "playtoken.queue." + apiKey;
             queueGenerationKey = queuePrefix + ".consent";
             queueKey = queuePrefix;
             flushAt = Math.Min(Math.Max(options.FlushAt, 1), MaxBatch);
@@ -205,12 +205,12 @@ namespace PlayEarnSdk
             retireLinkedCallback = _ => RetireLinkedQueue();
         }
 
-        public static PlayEarnClient Create(string apiKey, PlayEarnOptions options, IPlayEarnPlatform platform)
+        public static PlayTokenClient Create(string apiKey, PlayTokenOptions options, IPlayTokenPlatform platform)
         {
             if (string.IsNullOrEmpty(apiKey) || options == null || platform == null) return null;
             foreach (var c in apiKey) if (c < '!' || c > '~') return null;
             if (!Uri.TryCreate(options.ApiUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps) return null;
-            return new PlayEarnClient(apiKey, options, platform);
+            return new PlayTokenClient(apiKey, options, platform);
         }
 
         public bool Enabled
@@ -220,7 +220,7 @@ namespace PlayEarnSdk
             {
                 bool forget;
                 lock (gate) { enabled = value; if (!value) DropQueued(); forget = !value && saved; }
-                if (!value && mode == PlayEarnMode.Linked)
+                if (!value && mode == PlayTokenMode.Linked)
                 {
                     if (context == SynchronizationContext.Current) RetireLinkedQueue();
                     else Schedule(retireLinkedCallback);
@@ -231,23 +231,23 @@ namespace PlayEarnSdk
 
         public Task<string> Start() => OnPlatform(() =>
         {
-            if (mode != PlayEarnMode.Legacy) return Done;
+            if (mode != PlayTokenMode.Legacy) return Done;
             Restore();
             return EnsureSession();
         }, AsCode);
 
-        internal Task<PlayEarnSignIn> BeginSignIn() => OnPlatform(async () =>
+        internal Task<PlayTokenSignIn> BeginSignIn() => OnPlatform(async () =>
         {
-            if (!BeginChange(PlayEarnMode.Linked, session != null)) return SignInError("invalid_session_state");
+            if (!BeginChange(PlayTokenMode.Linked, session != null)) return SignInError("invalid_session_state");
             try
             {
-                var answer = await Request("POST", "/v1/sdk/sign-in", NewId(), 1, "PlayEarn-Key", apiKey, null);
+                var answer = await Request("POST", "/v1/sdk/sign-in", NewId(), 1, "PlayToken-Key", apiKey, null);
                 var root = Json.Parse(answer.Body);
                 if (!Succeeded(answer)) return SignInError(SessionError(answer, root));
                 if (!Active) return SignInError("disabled");
                 pollToken = Json.Text(root, "pollToken");
                 int.TryParse(Json.Text(root, "intervalSeconds"), out var interval);
-                return new PlayEarnSignIn
+                return new PlayTokenSignIn
                 {
                     Code = Json.Text(root, "code"),
                     VerificationUrl = Json.Text(root, "verificationUrl"),
@@ -260,7 +260,7 @@ namespace PlayEarnSdk
 
         internal Task<string> CompleteSignIn() => OnPlatform(async () =>
         {
-            if (!BeginChange(PlayEarnMode.Linked, pollToken == null || session != null)) return "invalid_session_state";
+            if (!BeginChange(PlayTokenMode.Linked, pollToken == null || session != null)) return "invalid_session_state";
             try
             {
                 var answer = await Request("POST", "/v1/sdk/sign-in/poll", NewId(), 1, "Authorization", "Bearer " + pollToken, null);
@@ -279,7 +279,7 @@ namespace PlayEarnSdk
 
         internal Task<string> SignOut() => OnPlatform(async () =>
         {
-            if (!BeginChange(PlayEarnMode.Linked, false)) return "invalid_session_state";
+            if (!BeginChange(PlayTokenMode.Linked, false)) return "invalid_session_state";
             try
             {
                 Session previous;
@@ -298,12 +298,12 @@ namespace PlayEarnSdk
             int generation;
             lock (gate)
             {
-                if (!BeginChange(PlayEarnMode.Capture, session != null)) return "invalid_session_state";
+                if (!BeginChange(PlayTokenMode.Capture, session != null)) return "invalid_session_state";
                 generation = sessionGeneration;
             }
             try
             {
-                var answer = await Request("POST", "/v1/sdk/capture/pair", NewId(), 1, "PlayEarn-Key", apiKey, Json.Object("code", code.Trim()));
+                var answer = await Request("POST", "/v1/sdk/capture/pair", NewId(), 1, "PlayToken-Key", apiKey, Json.Object("code", code.Trim()));
                 var root = Json.Parse(answer.Body);
                 lock (gate)
                 {
@@ -323,7 +323,7 @@ namespace PlayEarnSdk
         {
             lock (gate)
             {
-                if (mode != PlayEarnMode.Capture) return;
+                if (mode != PlayTokenMode.Capture) return;
                 sessionGeneration++;
                 changing = false;
                 session = null;
@@ -331,7 +331,7 @@ namespace PlayEarnSdk
             }
         }
 
-        bool BeginChange(PlayEarnMode expected, bool blocked)
+        bool BeginChange(PlayTokenMode expected, bool blocked)
         {
             lock (gate)
             {
@@ -343,13 +343,13 @@ namespace PlayEarnSdk
 
         void EndChange() { lock (gate) changing = false; }
 
-        string SessionError(PlayEarnResponse answer, object root)
+        string SessionError(PlayTokenResponse answer, object root)
         {
             var code = Code(answer, root);
             return answer.Status == 426 ? Fatal(code) : code;
         }
 
-        static PlayEarnSignIn SignInError(string code) => new PlayEarnSignIn { Error = code };
+        static PlayTokenSignIn SignInError(string code) => new PlayTokenSignIn { Error = code };
 
         public Task<string> Flush() => OnPlatform(() => Join(ref flushing, Drain), AsCode);
 
@@ -361,7 +361,7 @@ namespace PlayEarnSdk
             string key, generation;
             lock (gate)
             {
-                if (stopped || mode == PlayEarnMode.Capture || mode == PlayEarnMode.Linked && session == null) return;
+                if (stopped || mode == PlayTokenMode.Capture || mode == PlayTokenMode.Linked && session == null) return;
                 if (enabled)
                 {
                     if (pending != null) events.AddRange(pending.Events);
@@ -379,15 +379,15 @@ namespace PlayEarnSdk
 
         public int Queued { get { lock (gate) return queue.Count + (pending?.Events.Count ?? 0); } }
 
-        public PlayEarnStats Stats { get { lock (gate) return new PlayEarnStats { Accepted = accepted, Duplicate = duplicates, Rejected = rejected, Retry = retried }; } }
+        public PlayTokenStats Stats { get { lock (gate) return new PlayTokenStats { Accepted = accepted, Duplicate = duplicates, Rejected = rejected, Retry = retried }; } }
 
-        public Task<PlayEarnRewards> Rewards() => Ask("GET", "/v1/sdk/players/me/rewards", null, ReadRewards);
+        public Task<PlayTokenRewards> Rewards() => Ask("GET", "/v1/sdk/players/me/rewards", null, ReadRewards);
 
-        public Task<PlayEarnPortalLink> PortalLink() => Ask("POST", "/v1/sdk/players/handoff", null, ReadPortalLink);
+        public Task<PlayTokenPortalLink> PortalLink() => Ask("POST", "/v1/sdk/players/handoff", null, ReadPortalLink);
 
-        public Task<PlayEarnSpend> SpendPoints(string amount, string reason, string idempotencyKey)
+        public Task<PlayTokenSpend> SpendPoints(string amount, string reason, string idempotencyKey)
         {
-            if (!IsAmount(amount) || string.IsNullOrEmpty(idempotencyKey)) return Task.FromResult(new PlayEarnSpend { Error = "invalid_input" });
+            if (!IsAmount(amount) || string.IsNullOrEmpty(idempotencyKey)) return Task.FromResult(new PlayTokenSpend { Error = "invalid_input" });
             return Ask("POST", "/v1/sdk/points/spend", Json.Object("amount", amount, "reason", reason ?? "", "idempotencyKey", idempotencyKey), ReadSpend);
         }
 
@@ -406,7 +406,7 @@ namespace PlayEarnSdk
             var droppedSoFar = 0;
             lock (gate)
             {
-                if (!enabled || stopped || changing || mode != PlayEarnMode.Legacy && session == null) return null;
+                if (!enabled || stopped || changing || mode != PlayTokenMode.Legacy && session == null) return null;
                 if (queue.Count >= MaxQueue) { queue.Dequeue(); droppedSoFar = ++dropped; }
                 queue.Enqueue(json);
                 flushNow = queue.Count >= flushAt && flushing == null && !flushPosted;
@@ -431,7 +431,7 @@ namespace PlayEarnSdk
             try
             {
                 stored = platform.Load(queueKey);
-                generation = mode == PlayEarnMode.Linked ? platform.Load(queueGenerationKey) : null;
+                generation = mode == PlayTokenMode.Linked ? platform.Load(queueGenerationKey) : null;
             }
             catch (Exception e) { Log("load failed: " + e.Message); return; }
             if (generation == null && queueGeneration != null) return;
@@ -493,7 +493,7 @@ namespace PlayEarnSdk
         {
             try
             {
-                if (mode == PlayEarnMode.Linked && generation != platform.Load(queueGenerationKey)) return;
+                if (mode == PlayTokenMode.Linked && generation != platform.Load(queueGenerationKey)) return;
                 if (events == null || events.Count == 0) { Store(key, ""); return; }
                 if (generation == null) { Store(key, Json.Strings(events, MaxSavedChars)); return; }
                 var prefix = "{\"generation\":\"" + generation + "\",\"events\":";
@@ -538,7 +538,7 @@ namespace PlayEarnSdk
                 lock (gate)
                 {
                     if (!enabled || stopped || session == null) return read("disabled", null);
-                    if (changing || mode == PlayEarnMode.Capture || sessionGeneration != generation) return read("invalid_session_state", null);
+                    if (changing || mode == PlayTokenMode.Capture || sessionGeneration != generation) return read("invalid_session_state", null);
                     token = session.AccessToken;
                 }
                 var answer = await Request(method, path, requestId, attempt, "Authorization", "Bearer " + token, body);
@@ -555,12 +555,12 @@ namespace PlayEarnSdk
             }
         }
 
-        static PlayEarnRewards ReadRewards(string code, object root)
+        static PlayTokenRewards ReadRewards(string code, object root)
         {
             code = Missing(code, root, "mode");
-            if (code != null) return new PlayEarnRewards { Error = code };
+            if (code != null) return new PlayTokenRewards { Error = code };
             int.TryParse(Json.Text(root, "decimals"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var decimals);
-            return new PlayEarnRewards
+            return new PlayTokenRewards
             {
                 Mode = Json.Text(root, "mode"), Points = Json.Text(root, "points"), Earned = Json.Text(root, "earned"), Pending = Json.Text(root, "pending"),
                 Claimable = Json.Text(root, "claimable"), Withdrawn = Json.Text(root, "withdrawn"), NextPayoutAt = Json.Text(root, "nextPayoutAt"),
@@ -568,16 +568,16 @@ namespace PlayEarnSdk
             };
         }
 
-        static PlayEarnPortalLink ReadPortalLink(string code, object root)
+        static PlayTokenPortalLink ReadPortalLink(string code, object root)
         {
             code = Missing(code, root, "url");
-            return code != null ? new PlayEarnPortalLink { Error = code } : new PlayEarnPortalLink { Url = Json.Text(root, "url"), ExpiresAt = Json.Text(root, "expiresAt") };
+            return code != null ? new PlayTokenPortalLink { Error = code } : new PlayTokenPortalLink { Url = Json.Text(root, "url"), ExpiresAt = Json.Text(root, "expiresAt") };
         }
 
-        static PlayEarnSpend ReadSpend(string code, object root)
+        static PlayTokenSpend ReadSpend(string code, object root)
         {
             code = Missing(code, root, "balance");
-            return code != null ? new PlayEarnSpend { Error = code } : new PlayEarnSpend { Balance = Json.Text(root, "balance"), Duplicate = Json.Text(root, "duplicate") == "true" };
+            return code != null ? new PlayTokenSpend { Error = code } : new PlayTokenSpend { Balance = Json.Text(root, "balance"), Duplicate = Json.Text(root, "duplicate") == "true" };
         }
 
         static string Missing(string code, object root, string required) => code ?? (Json.Text(root, required) == null ? "invalid_answer" : null);
@@ -680,7 +680,7 @@ namespace PlayEarnSdk
                     body = "{\"events\":[" + string.Join(",", batch.Events) + "]}";
                     token = session.AccessToken;
                 }
-                var answer = await Request("POST", mode == PlayEarnMode.Capture ? "/v1/sdk/capture/events" : "/v1/sdk/events", batch.RequestId, attempt, "Authorization", "Bearer " + token, body);
+                var answer = await Request("POST", mode == PlayTokenMode.Capture ? "/v1/sdk/capture/events" : "/v1/sdk/events", batch.RequestId, attempt, "Authorization", "Bearer " + token, body);
                 if (!Owns(batch)) return null;
                 var root = Json.Parse(answer.Body);
                 Log("events answered " + answer.Status + " for " + count + " events, attempt " + attempt);
@@ -688,7 +688,7 @@ namespace PlayEarnSdk
                 code = Code(answer, root);
                 if (answer.Status == 401)
                 {
-                    if (mode == PlayEarnMode.Capture)
+                    if (mode == PlayTokenMode.Capture)
                     {
                         StopTestCapture();
                         return code;
@@ -775,7 +775,7 @@ namespace PlayEarnSdk
         }
 
         Task<string> EnsureSession() => WhileSessionMissing(() =>
-            mode == PlayEarnMode.Legacy
+            mode == PlayTokenMode.Legacy
                 ? Join(ref sessionWork, go => RunSessionWork(go, () => WhileSessionMissing(LoadOrCreateSession)))
                 : Task.FromResult("invalid_session_state"));
 
@@ -806,7 +806,7 @@ namespace PlayEarnSdk
             lock (gate)
             {
                 current = session;
-                if (mode == PlayEarnMode.Linked && (current == null || !CanRefreshLinkedSession(current))) return Task.FromResult("invalid_session_state");
+                if (mode == PlayTokenMode.Linked && (current == null || !CanRefreshLinkedSession(current))) return Task.FromResult("invalid_session_state");
             }
             return Authenticate(current);
         }
@@ -814,7 +814,7 @@ namespace PlayEarnSdk
         async Task<string> Authenticate(Session current)
         {
             var answer = current == null
-                ? await Request("POST", "/v1/sdk/players/guest", NewId(), 1, "PlayEarn-Key", apiKey, null)
+                ? await Request("POST", "/v1/sdk/players/guest", NewId(), 1, "PlayToken-Key", apiKey, null)
                 : await Request("POST", "/v1/sdk/sessions/refresh", NewId(), 1, null, null, Json.Object("refreshToken", current.RefreshToken));
             sessionRetryAfter = answer.RetryAfter;
             var root = Json.Parse(answer.Body);
@@ -823,7 +823,7 @@ namespace PlayEarnSdk
             {
                 lock (gate)
                 {
-                    if (mode == PlayEarnMode.Linked && !CanRefreshLinkedSession(current)) return "invalid_session_state";
+                    if (mode == PlayTokenMode.Linked && !CanRefreshLinkedSession(current)) return "invalid_session_state";
                     return Adopt(ReadSession(root, current?.PlayerId));
                 }
             }
@@ -833,7 +833,7 @@ namespace PlayEarnSdk
             if (current == null || answer.Status != 401) return Fatal(code);
             lock (gate)
             {
-                if (mode == PlayEarnMode.Linked)
+                if (mode == PlayTokenMode.Linked)
                 {
                     if (session == current) { Persist(); session = null; sessionGeneration++; DropQueued(); saved = false; }
                     return code;
@@ -847,7 +847,7 @@ namespace PlayEarnSdk
         {
             if (fresh == null) return "invalid_session_answer";
             lock (gate) session = fresh;
-            if (mode == PlayEarnMode.Legacy) Store(storageKey, Json.Object("playerId", fresh.PlayerId, "accessToken", fresh.AccessToken, "refreshToken", fresh.RefreshToken));
+            if (mode == PlayTokenMode.Legacy) Store(storageKey, Json.Object("playerId", fresh.PlayerId, "accessToken", fresh.AccessToken, "refreshToken", fresh.RefreshToken));
             return null;
         }
 
@@ -860,24 +860,24 @@ namespace PlayEarnSdk
 
         string Fatal(string code) { Log("stopped sending for this run: " + code); Stop(); return code; }
 
-        async Task<PlayEarnResponse> Request(string method, string path, string requestId, int attempt, string credentialHeader, string credential, string body)
+        async Task<PlayTokenResponse> Request(string method, string path, string requestId, int attempt, string credentialHeader, string credential, string body)
         {
             try
             {
                 var headers = new Dictionary<string, string>
                 {
-                    ["PlayEarn-Client"] = platform.Client,
-                    ["PlayEarn-Request-Id"] = requestId,
-                    ["PlayEarn-Attempt"] = attempt.ToString(CultureInfo.InvariantCulture),
-                    ["PlayEarn-Sent-At"] = DateTime.UtcNow.ToString(Json.TimeFormat, CultureInfo.InvariantCulture),
+                    ["PlayToken-Client"] = platform.Client,
+                    ["PlayToken-Request-Id"] = requestId,
+                    ["PlayToken-Attempt"] = attempt.ToString(CultureInfo.InvariantCulture),
+                    ["PlayToken-Sent-At"] = DateTime.UtcNow.ToString(Json.TimeFormat, CultureInfo.InvariantCulture),
                     ["traceparent"] = "00-" + NewId() + "-" + NewId().Substring(0, 16) + "-01",
                 };
                 if (credentialHeader != null) headers[credentialHeader] = credential;
                 if (body != null) headers["Content-Type"] = "application/json";
                 var sending = platform.Send(method, apiUrl + path, headers, body);
-                return (sending == null ? null : await sending) ?? new PlayEarnResponse();
+                return (sending == null ? null : await sending) ?? new PlayTokenResponse();
             }
-            catch (Exception e) { Log("send failed: " + e.Message); return new PlayEarnResponse(); }
+            catch (Exception e) { Log("send failed: " + e.Message); return new PlayTokenResponse(); }
         }
 
         async Task Wait(int milliseconds)
@@ -886,10 +886,10 @@ namespace PlayEarnSdk
             catch (Exception e) { Log("delay failed: " + e.Message); }
         }
 
-        static bool Succeeded(PlayEarnResponse answer) => answer.Status >= 200 && answer.Status < 300;
+        static bool Succeeded(PlayTokenResponse answer) => answer.Status >= 200 && answer.Status < 300;
         static bool Retryable(int status) => status == 0 || status == 408 || status == 429 || status >= 500;
 
-        static string Code(PlayEarnResponse answer, object root) =>
+        static string Code(PlayTokenResponse answer, object root) =>
             answer.Status == 426 ? "sdk_upgrade_required" : answer.Status == 0 ? "network_error" : Json.Text(root, "code") ?? "http_" + answer.Status;
 
         static string NewId() => Guid.NewGuid().ToString("N");

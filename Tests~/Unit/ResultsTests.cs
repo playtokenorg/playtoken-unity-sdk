@@ -2,7 +2,7 @@ using System.Linq;
 using System.Text.Json;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class ResultsTests
     {
@@ -18,8 +18,8 @@ namespace PlayEarnUnitTests
             Assert.That(events, Has.Count.EqualTo(2));
             Assert.That(events[0].EventIds, Is.EqualTo(ids));
             Assert.That(events[1].EventIds, Is.EqualTo(new[] { ids[3] }));
-            Assert.That(events[1].Header("PlayEarn-Request-Id"), Is.EqualTo(events[0].Header("PlayEarn-Request-Id")));
-            Assert.That(events[1].Header("PlayEarn-Attempt"), Is.EqualTo("2"));
+            Assert.That(events[1].Header("PlayToken-Request-Id"), Is.EqualTo(events[0].Header("PlayToken-Request-Id")));
+            Assert.That(events[1].Header("PlayToken-Attempt"), Is.EqualTo("2"));
             var stats = h.Client.Stats;
             Assert.That(stats.Accepted, Is.EqualTo(2));
             Assert.That(stats.Duplicate, Is.EqualTo(1));
@@ -46,7 +46,7 @@ namespace PlayEarnUnitTests
             var events = h.Events;
             Assert.That(events, Has.Count.EqualTo(2));
             Assert.That(events[1].EventIds, Is.EqualTo(ids));
-            Assert.That(events[1].Header("PlayEarn-Request-Id"), Is.EqualTo(events[0].Header("PlayEarn-Request-Id")));
+            Assert.That(events[1].Header("PlayToken-Request-Id"), Is.EqualTo(events[0].Header("PlayToken-Request-Id")));
             Assert.That(h.Backoffs, Has.Count.EqualTo(1));
             Assert.That(h.Client.Stats.Accepted, Is.EqualTo(2));
             Assert.That(h.Platform.Logs, Has.Some.StartsWith("kept 2 events because the answer had"));
@@ -82,7 +82,7 @@ namespace PlayEarnUnitTests
             Assert.That(h.Platform.AdvanceToNextDelay(), Is.True);
             Assert.That(retry.Started, Is.True);
             Assert.That(retry.Request.EventIds, Is.EqualTo(ids));
-            Assert.That(retry.Request.Header("PlayEarn-Request-Id"), Is.EqualTo(h.Events[0].Header("PlayEarn-Request-Id")));
+            Assert.That(retry.Request.Header("PlayToken-Request-Id"), Is.EqualTo(h.Events[0].Header("PlayToken-Request-Id")));
 
             retry.Release();
             Assert.That(h.Run(sending), Is.Null);

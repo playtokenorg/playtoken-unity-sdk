@@ -3,8 +3,8 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
-    <RootNamespace>PlayEarnSdk</RootNamespace>
-    <AssemblyName>PlayEarn.Core</AssemblyName>
+    <RootNamespace>PlayTokenSdk</RootNamespace>
+    <AssemblyName>PlayToken.Core</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

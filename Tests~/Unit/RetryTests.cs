@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class RetryTests
     {
@@ -203,8 +203,8 @@ namespace PlayEarnUnitTests
             Assert.That(h.Run(h.Client.Flush()), Is.Null);
             var events = h.Events;
             Assert.That(events, Has.Count.EqualTo(10));
-            Assert.That(events.Select(e => e.Header("PlayEarn-Attempt")), Is.EqualTo(Enumerable.Range(1, 10).Select(i => i.ToString())));
-            Assert.That(events.Select(e => e.Header("PlayEarn-Request-Id")).Distinct().Count(), Is.EqualTo(1));
+            Assert.That(events.Select(e => e.Header("PlayToken-Attempt")), Is.EqualTo(Enumerable.Range(1, 10).Select(i => i.ToString())));
+            Assert.That(events.Select(e => e.Header("PlayToken-Request-Id")).Distinct().Count(), Is.EqualTo(1));
             Assert.That(h.Client.Queued, Is.EqualTo(0));
         }
 

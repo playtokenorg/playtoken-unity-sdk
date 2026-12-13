@@ -12,9 +12,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using PlayEarnSdk;
+using PlayTokenSdk;
 
-namespace PlayEarnConformance
+namespace PlayTokenConformance
 {
     static class Json
     {
@@ -73,10 +73,10 @@ namespace PlayEarnConformance
         public bool InvalidAcknowledgements;
     }
 
-    sealed class ConformancePlatform : IPlayEarnPlatform
+    sealed class ConformancePlatform : IPlayTokenPlatform
     {
-        const string InvalidAccessToken = "pe_at_invalid";
-        const string InvalidRefreshToken = "pe_rt_invalid";
+        const string InvalidAccessToken = "pt_at_invalid";
+        const string InvalidRefreshToken = "pt_rt_invalid";
         static readonly HttpClient Http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
         static readonly Dictionary<int, string> ErrorCodes = new Dictionary<int, string> { [400] = "invalid_request", [401] = "unauthorized", [404] = "not_found", [426] = "sdk_upgrade_required", [429] = "rate_limited" };
         readonly Stopwatch clock = Stopwatch.StartNew();
@@ -113,11 +113,11 @@ namespace PlayEarnConformance
             lock (gate) store[key] = value;
         }
 
-        public void Log(string message) => TestContext.Progress.WriteLine("[PlayEarn] " + message);
+        public void Log(string message) => TestContext.Progress.WriteLine("[PlayToken] " + message);
 
         public Dictionary<string, object> Session(string apiKey)
         {
-            var raw = Load("playearn.session." + apiKey);
+            var raw = Load("playtoken.session." + apiKey);
             return raw == null ? null : (Dictionary<string, object>)Json.Parse(raw);
         }
 
@@ -141,7 +141,7 @@ namespace PlayEarnConformance
             lock (gate) Faults.Add(fault);
         }
 
-        public async Task<PlayEarnResponse> Send(string method, string url, Dictionary<string, string> headers, string body)
+        public async Task<PlayTokenResponse> Send(string method, string url, Dictionary<string, string> headers, string body)
         {
             var uri = new Uri(url);
             var sentHeaders = new Dictionary<string, string>(headers);
@@ -190,7 +190,7 @@ namespace PlayEarnConformance
                         ["message"] = "injected by the conformance runner",
                     };
                     rec.Response = injectedBody;
-                    return new PlayEarnResponse
+                    return new PlayTokenResponse
                     {
                         Status = fault.Status.Value,
                         Body = Json.Write(injectedBody),
@@ -221,7 +221,7 @@ namespace PlayEarnConformance
             }
         }
 
-        static async Task<PlayEarnResponse> Forward(string method, string url, Dictionary<string, string> headers, string body)
+        static async Task<PlayTokenResponse> Forward(string method, string url, Dictionary<string, string> headers, string body)
         {
             using var message = new HttpRequestMessage(new HttpMethod(method), url);
             if (body != null) message.Content = new StringContent(body, Encoding.UTF8, "application/json");
@@ -231,7 +231,7 @@ namespace PlayEarnConformance
                 message.Headers.TryAddWithoutValidation(h.Key, h.Value);
             }
             using var res = await Http.SendAsync(message);
-            var result = new PlayEarnResponse { Status = (int)res.StatusCode, Body = await res.Content.ReadAsStringAsync() };
+            var result = new PlayTokenResponse { Status = (int)res.StatusCode, Body = await res.Content.ReadAsStringAsync() };
             if (res.Headers.TryGetValues("Retry-After", out var retry)) result.RetryAfter = string.Join(",", retry);
             return result;
         }
@@ -239,11 +239,11 @@ namespace PlayEarnConformance
 
     public sealed class ConformanceTests
     {
-        static readonly string Api = Environment.GetEnvironmentVariable("PLAYEARN_API") ?? "http://localhost:8080";
+        static readonly string Api = Environment.GetEnvironmentVariable("PLAYTOKEN_API") ?? "http://localhost:8080";
         static readonly Dictionary<string, string> Keys = new Dictionary<string, string>
         {
-            ["token"] = Environment.GetEnvironmentVariable("PLAYEARN_KEY_TOKEN") ?? "",
-            ["points"] = Environment.GetEnvironmentVariable("PLAYEARN_KEY_POINTS") ?? "",
+            ["token"] = Environment.GetEnvironmentVariable("PLAYTOKEN_KEY_TOKEN") ?? "",
+            ["points"] = Environment.GetEnvironmentVariable("PLAYTOKEN_KEY_POINTS") ?? "",
         };
 
         static string CasesDir()
@@ -271,8 +271,8 @@ namespace PlayEarnConformance
         public void FindsTheSharedCases()
         {
             Assert.That(Cases().Count(), Is.GreaterThan(10));
-            Assert.That(Keys["token"], Does.StartWith("pe_pk_test_"), "PLAYEARN_KEY_TOKEN");
-            Assert.That(Keys["points"], Does.StartWith("pe_pk_test_"), "PLAYEARN_KEY_POINTS");
+            Assert.That(Keys["token"], Does.StartWith("pt_pk_test_"), "PLAYTOKEN_KEY_TOKEN");
+            Assert.That(Keys["points"], Does.StartWith("pt_pk_test_"), "PLAYTOKEN_KEY_POINTS");
         }
 
         [TestCaseSource(nameof(Cases))]
@@ -280,7 +280,7 @@ namespace PlayEarnConformance
         {
             var run = new CaseRun();
             var mark = 0;
-            var statsAtMark = new PlayEarnStats();
+            var statsAtMark = new PlayTokenStats();
             try
             {
                 foreach (Dictionary<string, object> step in (List<object>)c["steps"])
@@ -310,7 +310,7 @@ namespace PlayEarnConformance
                     if ((string)c["name"] == "envelope" && (string)step["do"] == "track") Assert.That(run.Sdk.Queued, Is.GreaterThan(0), "Queued after track");
                     if ((string)c["name"] == "envelope" && (string)step["do"] == "flush") Assert.That(run.Sdk.Queued, Is.EqualTo(0), "Queued after a successful flush");
                     var window = run.Platform.Since(mark);
-                    var stats = run.Sdk?.Stats ?? new PlayEarnStats();
+                    var stats = run.Sdk?.Stats ?? new PlayTokenStats();
                     if ((string)step["do"] == "flush")
                     {
                         if (expect.TryGetValue("flushResults", out var flushResults)) CheckStats(statsAtMark, stats, flushResults);
@@ -353,7 +353,7 @@ namespace PlayEarnConformance
             return map;
         }
 
-        static void CheckStats(PlayEarnStats before, PlayEarnStats after, object expected)
+        static void CheckStats(PlayTokenStats before, PlayTokenStats after, object expected)
         {
             var delta = new SortedDictionary<string, long>
             {
@@ -388,7 +388,7 @@ namespace PlayEarnConformance
             if (e.TryGetValue("statuses", out var statuses))
                 Assert.That(reqs.Select(r => r.Status.ToString(CultureInfo.InvariantCulture)), Is.EqualTo(Strings(statuses)), label + " statuses");
             if (e.TryGetValue("attempts", out var attempts))
-                Assert.That(reqs.Select(r => r.Headers.GetValueOrDefault("playearn-attempt")), Is.EqualTo(Strings(attempts)), label + " attempts");
+                Assert.That(reqs.Select(r => r.Headers.GetValueOrDefault("playtoken-attempt")), Is.EqualTo(Strings(attempts)), label + " attempts");
             if (e.TryGetValue("sameHeader", out var same))
                 Assert.That(reqs.Select(r => r.Headers.GetValueOrDefault(((string)same).ToLowerInvariant())).Distinct().Count(), Is.EqualTo(1), label + " share " + same);
             if (e.TryGetValue("headers", out var headers))
@@ -458,16 +458,16 @@ namespace PlayEarnConformance
         sealed class CaseRun
         {
             public ConformancePlatform Platform;
-            public PlayEarnClient Sdk;
+            public PlayTokenClient Sdk;
             string apiKey = "";
-            PlayEarnOptions options;
+            PlayTokenOptions options;
             string fixtureId, fixtureKey, signInCode;
 
             static async Task<Dictionary<string, object>> FixtureCall(string path, object body)
             {
                 using var client = new HttpClient();
                 using var request = new HttpRequestMessage(HttpMethod.Post, Api + path);
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Environment.GetEnvironmentVariable("PLAYEARN_CONFORMANCE_TOKEN"));
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Environment.GetEnvironmentVariable("PLAYTOKEN_CONFORMANCE_TOKEN"));
                 request.Content = new StringContent(Json.Write(body), Encoding.UTF8, "application/json");
                 using var response = await client.SendAsync(request);
                 response.EnsureSuccessStatusCode();
@@ -509,15 +509,15 @@ namespace PlayEarnConformance
                     {
                         Sdk?.Stop();
                         apiKey = await Key(step.TryGetValue("key", out var k) ? (string)k : "token");
-                        options = new PlayEarnOptions { ApiUrl = Api, RetryBaseMs = 50 };
-                        var clientVersion = PlayEarnClient.Version;
+                        options = new PlayTokenOptions { ApiUrl = Api, RetryBaseMs = 50 };
+                        var clientVersion = PlayTokenClient.Version;
                         if (step.TryGetValue("options", out var opts))
                         {
                             foreach (var p in (Dictionary<string, object>)opts)
                             {
                                 switch (p.Key)
                                 {
-                                    case "mode": options.Mode = Enum.Parse<PlayEarnMode>((string)p.Value, ignoreCase: true); break;
+                                    case "mode": options.Mode = Enum.Parse<PlayTokenMode>((string)p.Value, ignoreCase: true); break;
                                     case "clientVersion": clientVersion = (string)p.Value; break;
                                     case "flushAt": options.FlushAt = Convert.ToInt32(p.Value); break;
                                     case "flushIntervalMs": options.FlushIntervalMs = Convert.ToInt32(p.Value); break;
@@ -527,7 +527,7 @@ namespace PlayEarnConformance
                             }
                         }
                         Platform = new ConformancePlatform("unity/" + clientVersion + "; platform=conformance");
-                        Sdk = PlayEarnClient.Create(apiKey, options, Platform);
+                        Sdk = PlayTokenClient.Create(apiKey, options, Platform);
                         var startCode = await Sdk.Start();
                         if (startCode != null) throw new StepError(startCode);
                         return null;
@@ -535,7 +535,7 @@ namespace PlayEarnConformance
                     case "restartOffline":
                         Sdk.Persist();
                         Sdk.Stop();
-                        Sdk = PlayEarnClient.Create(apiKey, options, Platform);
+                        Sdk = PlayTokenClient.Create(apiKey, options, Platform);
                         RequireSuccess(await Sdk.Start());
                         return null;
                     case "beginSignIn":

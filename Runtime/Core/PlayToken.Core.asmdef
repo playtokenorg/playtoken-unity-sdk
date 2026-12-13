@@ -1,6 +1,6 @@
 {
-  "name": "PlayEarn.Core",
-  "rootNamespace": "PlayEarnSdk",
+  "name": "PlayToken.Core",
+  "rootNamespace": "PlayTokenSdk",
   "references": [],
   "includePlatforms": [],
   "excludePlatforms": [],

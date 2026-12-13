@@ -1,7 +1,7 @@
 using System.Linq;
 using NUnit.Framework;
 
-namespace PlayEarnUnitTests
+namespace PlayTokenUnitTests
 {
     public class CallsTests
     {
@@ -90,8 +90,8 @@ namespace PlayEarnUnitTests
             Assert.That(link.Error, Is.Null);
             Assert.That(h.Platform.Requests.Skip(1).Select(r => r.Path), Is.EqualTo(new[] { Paths.Handoff, Paths.Refresh, Paths.Handoff }));
             var calls = h.Platform.RequestsTo(Paths.Handoff);
-            Assert.That(calls[1].Header("PlayEarn-Request-Id"), Is.EqualTo(calls[0].Header("PlayEarn-Request-Id")));
-            Assert.That(calls.Select(c => c.Header("PlayEarn-Attempt")), Is.EqualTo(new[] { "1", "2" }));
+            Assert.That(calls[1].Header("PlayToken-Request-Id"), Is.EqualTo(calls[0].Header("PlayToken-Request-Id")));
+            Assert.That(calls.Select(c => c.Header("PlayToken-Attempt")), Is.EqualTo(new[] { "1", "2" }));
             Assert.That(calls[1].Header("Authorization"), Is.EqualTo("Bearer at-r-1"));
         }
 
@@ -286,7 +286,7 @@ namespace PlayEarnUnitTests
 
     public class AnswerParsingTests
     {
-        static PlayEarnSdk.PlayEarnRewards RewardsFor(string body)
+        static PlayTokenSdk.PlayTokenRewards RewardsFor(string body)
         {
             var h = Harness.Started();
             h.Platform.Reply(Paths.Rewards, Answer.Of(200, body));

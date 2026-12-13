@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: 10.0.x
-      - run: dotnet format whitespace Tests~/Unit/PlayEarn.Unit.csproj --verify-no-changes
+      - run: dotnet format whitespace Tests~/Unit/PlayToken.Unit.csproj --verify-no-changes
       - run: dotnet format whitespace --folder Runtime/Unity --verify-no-changes
       - run: dotnet build Tests~/Core
       - run: dotnet test Tests~/Unit --results-directory .temp/unit --logger "trx;LogFileName=unit.trx"
@@ -37,11 +37,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: python3 .github/scripts/pack.py dist~/com.playearn.sdk.tgz
+      - run: python3 .github/scripts/pack.py dist~/com.playtoken.sdk.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: package-${{ github.run_id }}
-          path: dist~/com.playearn.sdk.tgz
+          path: dist~/com.playtoken.sdk.tgz
 
   unity:
     needs: unit
@@ -79,7 +79,7 @@ jobs:
           unityVersion: ${{ matrix.unityVersion }}
           testMode: ${{ matrix.testMode }}
           artifactsPath: artifacts
-          coverageOptions: generateAdditionalMetrics;assemblyFilters:+PlayEarn.Core,+PlayEarn.Unity
+          coverageOptions: generateAdditionalMetrics;assemblyFilters:+PlayToken.Core,+PlayToken.Unity
       - if: always() && steps.license.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

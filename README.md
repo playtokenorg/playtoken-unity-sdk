@@ -1,6 +1,6 @@
 # PlayToken SDK for Unity
 
-This package sends the gameplay events you choose to PlayToken. It can also read the player's rewards, give a link to the player portal and spend points, but only when your game calls those. It does nothing until you call `PlayEarn.Init`. It sends no events of its own, and it never throws into your game.
+This package sends the gameplay events you choose to PlayToken. It can also read the player's rewards, give a link to the player portal and spend points, but only when your game calls those. It does nothing until you call `PlayToken.Init`. It sends no events of its own, and it never throws into your game.
 
 ## Install
 
@@ -10,17 +10,17 @@ The SDK needs Unity 2021.3 or later. Package Manager adds the built-in Unity Web
 
 1. Open Window > Package Manager.
 2. Click the + button and choose "Add package from git URL...".
-3. Enter the URL below and click Add. You can also paste it into the `dependencies` of `Packages/manifest.json` as `"com.playearn.sdk": "<the URL>"`.
+3. Enter the URL below and click Add. You can also paste it into the `dependencies` of `Packages/manifest.json` as `"com.playtoken.sdk": "<the URL>"`.
 
 ```text
-https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.3.0
+https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.4.0
 ```
 
 Git must be installed and on your PATH. To update, change the tag after the `#` to a version from GitHub Releases and commit the updated `Packages/manifest.json` and `Packages/packages-lock.json`.
 
 ### Route 2: Downloaded archive
 
-1. Download `com.playearn.sdk-<version>.tgz` from [GitHub Releases](../../releases), or unzip a copy of the package folder.
+1. Download `com.playtoken.sdk-<version>.tgz` from [GitHub Releases](../../releases), or unzip a copy of the package folder.
 2. Open Window > Package Manager and click the + button.
 3. For a `.tgz`, choose "Add package from tarball..." and pick the file. For a folder, choose "Add package from disk..." and pick `package.json` inside it.
 
@@ -32,7 +32,7 @@ Git must be installed and on your PATH. To update, change the tag after the `#` 
 ### Try the sample
 
 1. In Package Manager, select PlayToken SDK, open the Samples tab and click Import next to Quick start.
-2. Add `PlayEarnQuickStart` to an active GameObject in a test scene. In the Inspector, enter the publishable key for your Studio Test channel and the API base URL supplied for that environment.
+2. Add `PlayTokenQuickStart` to an active GameObject in a test scene. In the Inspector, enter the publishable key for your Studio Test channel and the API base URL supplied for that environment.
 3. In Studio, open Events, select Test capture and start a capture on the same channel.
 4. Press Play in Unity, enter the pairing code and choose Pair Test capture. Choose Complete level once. In Studio, confirm that `level_complete` appears in the capture with `level` and `stars` properties.
 5. Stop the capture in Studio when finished.
@@ -42,17 +42,17 @@ The sample sends capture events for inspection. For player earning in your game,
 ## Quick start
 
 ```csharp
-using PlayEarnSdk;
+using PlayTokenSdk;
 using UnityEngine;
 
-public class PlayEarnSetup : MonoBehaviour
+public class PlayTokenSetup : MonoBehaviour
 {
     void Start()
     {
-        PlayEarn.Init("pe_pk_test_example", new PlayEarnOptions
+        PlayToken.Init("pt_pk_test_example", new PlayTokenOptions
         {
             ApiUrl = "http://localhost:8080",
-            Mode = PlayEarnMode.Linked,
+            Mode = PlayTokenMode.Linked,
         });
     }
 }
@@ -62,13 +62,13 @@ Use your game's publishable key and API URL. Call `Init` once on the main thread
 
 ### Connect a player
 
-Call `PlayEarn.BeginSignIn()` from a button your game owns. When the result's `Error` is null, display its `Code` and offer to open its `VerificationUrl` with `Application.OpenURL`. PlayToken shows the selected account and asks the player to approve. Call `PlayEarn.CompleteSignIn()` at the returned `IntervalSeconds`. `authorization_pending` means the player has yet to approve. Stop on expiry or decline. A null result means `PlayEarn.PlayerId` is ready and `PlayEarn.Track` can queue earning events.
+Call `PlayToken.BeginSignIn()` from a button your game owns. When the result's `Error` is null, display its `Code` and offer to open its `VerificationUrl` with `Application.OpenURL`. PlayToken shows the selected account and asks the player to approve. Call `PlayToken.CompleteSignIn()` at the returned `IntervalSeconds`. `authorization_pending` means the player has yet to approve. Stop on expiry or decline. A null result means `PlayToken.PlayerId` is ready and `PlayToken.Track` can queue earning events.
 
-`PlayEarn.SignOut()` revokes the game session and clears unsent events. Sign out before connecting a different account.
+`PlayToken.SignOut()` revokes the game session and clears unsent events. Sign out before connecting a different account.
 
 ### Capture test events
 
-Start a capture in Studio for the build's channel. Initialize with `Mode = PlayEarnMode.Capture` and call `PlayEarn.StartTestCapture(code)`. A null result means the SDK is ready to record test events using the usual `Track` and `Flush` methods. `StopTestCapture()` cancels a pending pairing and clears the local capture session. Stopping the run in Studio also revokes it at the API.
+Start a capture in Studio for the build's channel. Initialize with `Mode = PlayTokenMode.Capture` and call `PlayToken.StartTestCapture(code)`. A null result means the SDK is ready to record test events using the usual `Track` and `Flush` methods. `StopTestCapture()` cancels a pending pairing and clears the local capture session. Stopping the run in Studio also revokes it at the API.
 
 Linked and capture credentials stay in memory. Reconnect the player or pair a new capture when the game restarts. Linked mode saves queued events to `PlayerPrefs` on pause, focus loss, and quit, and restores them only after the same player signs in again. Capture queues stay in memory.
 
@@ -77,10 +77,10 @@ Linked and capture credentials stay in memory. Reconnect the player or pair a ne
 ```csharp
 async void BuySword()
 {
-    var rewards = await PlayEarn.GetRewards();
+    var rewards = await PlayToken.GetRewards();
     if (rewards.Error != null) return;
     Debug.Log("Points: " + rewards.Points);
-    var spent = await PlayEarn.SpendPoints("50", "shop.sword", "order-81");
+    var spent = await PlayToken.SpendPoints("50", "shop.sword", "order-81");
     if (spent.Error == null) Debug.Log("Balance: " + spent.Balance);
     else Debug.Log("Spend failed: " + spent.Error);
 }
@@ -90,31 +90,31 @@ async void BuySword()
 
 | Call | What it does |
 |---|---|
-| `PlayEarn.Init(apiKey, options)` | Starts the SDK. It needs a publishable key made of printable ASCII characters with no spaces, and an `options` object with a valid `ApiUrl`. If either is missing or invalid, the call does nothing. In legacy fixture mode, Init restores or creates the guest. |
-| `PlayEarn.Track(name, properties)` | Queues one event. `properties` is optional. Returns the event id, or null when the event was not queued. |
-| `PlayEarn.SetEnabled(bool)` | Turns sending on or off. The default is on. |
-| `PlayEarn.Flush()` | Starts sending the queued events now. If a flush is already running, it does not start a new one: it waits for that one, including its waits between retries, which can last up to 60 seconds each. Returns a `Task<string>`. The result is null only when everything queued was sent. If a request of this flush made the SDK stop, the result is that request's code, for example `sdk_upgrade_required`. If sending was off, or the SDK stopped for any other reason, before or during the flush, the result is `disabled`. That covers `SetEnabled(false)`, a stop caused by another call and the runner being destroyed. Otherwise it is an error code. You can ignore it. |
-| `PlayEarn.GetRewards()` | Returns a `Task<PlayEarnRewards>`. |
-| `PlayEarn.GetPortalLink()` | Returns a `Task<PlayEarnPortalLink>`, the player portal URL, or a one-time handoff link in legacy fixture mode. |
-| `PlayEarn.OpenPortal()` | Gets a portal link and opens it with `Application.OpenURL`. Returns nothing. |
-| `PlayEarn.SpendPoints(amount, reason, idempotencyKey)` | Returns a `Task<PlayEarnSpend>`. `amount` is a string of digits only, in base units. `idempotencyKey` must not be empty. `reason` is optional, and null is sent as an empty string. |
-| `PlayEarn.PlayerId` | The player ID, or null until a player session exists. |
-| `PlayEarn.Queued` | An int: the number of events held in memory that the server has not yet answered, counting the queue and the batch being sent. 0 before `Init`. |
-| `PlayEarn.Stats` | A `PlayEarnStats` count of what the server did with your events. All zero before `Init`. |
-| `PlayEarn.SdkVersion` | The SDK version. Put it in bug reports. |
+| `PlayToken.Init(apiKey, options)` | Starts the SDK. It needs a publishable key made of printable ASCII characters with no spaces, and an `options` object with a valid `ApiUrl`. If either is missing or invalid, the call does nothing. In legacy fixture mode, Init restores or creates the guest. |
+| `PlayToken.Track(name, properties)` | Queues one event. `properties` is optional. Returns the event id, or null when the event was not queued. |
+| `PlayToken.SetEnabled(bool)` | Turns sending on or off. The default is on. |
+| `PlayToken.Flush()` | Starts sending the queued events now. If a flush is already running, it does not start a new one: it waits for that one, including its waits between retries, which can last up to 60 seconds each. Returns a `Task<string>`. The result is null only when everything queued was sent. If a request of this flush made the SDK stop, the result is that request's code, for example `sdk_upgrade_required`. If sending was off, or the SDK stopped for any other reason, before or during the flush, the result is `disabled`. That covers `SetEnabled(false)`, a stop caused by another call and the runner being destroyed. Otherwise it is an error code. You can ignore it. |
+| `PlayToken.GetRewards()` | Returns a `Task<PlayTokenRewards>`. |
+| `PlayToken.GetPortalLink()` | Returns a `Task<PlayTokenPortalLink>`, the player portal URL, or a one-time handoff link in legacy fixture mode. |
+| `PlayToken.OpenPortal()` | Gets a portal link and opens it with `Application.OpenURL`. Returns nothing. |
+| `PlayToken.SpendPoints(amount, reason, idempotencyKey)` | Returns a `Task<PlayTokenSpend>`. `amount` is a string of digits only, in base units. `idempotencyKey` must not be empty. `reason` is optional, and null is sent as an empty string. |
+| `PlayToken.PlayerId` | The player ID, or null until a player session exists. |
+| `PlayToken.Queued` | An int: the number of events held in memory that the server has not yet answered, counting the queue and the batch being sent. 0 before `Init`. |
+| `PlayToken.Stats` | A `PlayTokenStats` count of what the server did with your events. All zero before `Init`. |
+| `PlayToken.SdkVersion` | The SDK version. Put it in bug reports. |
 
 Every public type and member has XML documentation, so your IDE shows the details as you type.
 
 Result types (read-only properties):
 
-- `PlayEarnRewards`: `Error`, `Mode` ("points" or "token"), `Points`, `Earned`, `Pending`, `Claimable`, `Withdrawn`, `NextPayoutAt`, `PortalUrl`, `IsGuest` and `Decimals`. Amounts are strings holding whole numbers in base units. A field the server did not send stays null.
-- `PlayEarnPortalLink`: `Error`, `Url` and `ExpiresAt`.
-- `PlayEarnSpend`: `Error`, `Balance` and `Duplicate`. `Duplicate` is true when the idempotency key was used before.
-- `PlayEarnStats`: `Accepted`, `Duplicate`, `Rejected` and `Retry`. Each counts events by the result the server gave. `Retry` counts every time the server asked for an event to be sent again.
+- `PlayTokenRewards`: `Error`, `Mode` ("points" or "token"), `Points`, `Earned`, `Pending`, `Claimable`, `Withdrawn`, `NextPayoutAt`, `PortalUrl`, `IsGuest` and `Decimals`. Amounts are strings holding whole numbers in base units. A field the server did not send stays null.
+- `PlayTokenPortalLink`: `Error`, `Url` and `ExpiresAt`.
+- `PlayTokenSpend`: `Error`, `Balance` and `Duplicate`. `Duplicate` is true when the idempotency key was used before.
+- `PlayTokenStats`: `Accepted`, `Duplicate`, `Rejected` and `Retry`. Each counts events by the result the server gave. `Retry` counts every time the server asked for an event to be sent again.
 
 Every result has an `Error` field. It is null on success. Check it before you use the other fields. None of these calls throws, and none of the tasks faults. These are the codes:
 
-- `not_started`: `Init` was not called, it did nothing, or the `PlayEarn` GameObject it created was destroyed since. A `Flush` already running when that object is destroyed returns `disabled`.
+- `not_started`: `Init` was not called, it did nothing, or the `PlayToken` GameObject it created was destroyed since. A `Flush` already running when that object is destroyed returns `disabled`.
 - `disabled`: sending is off or the SDK has stopped.
 - `invalid_input`: `SpendPoints` got a bad amount or an empty key, or the capture pairing code was empty.
 - `invalid_session_state`: A session action is unavailable in the current mode or while another session change is running.
@@ -135,7 +135,7 @@ Rules for `Track`:
 - Property values should be strings, numbers, booleans or null. Any other value is turned into a string. NaN and infinity become null.
 - The properties of one event must fit in 8192 bytes of JSON (UTF-8). A larger event is dropped.
 
-### PlayEarnOptions
+### PlayTokenOptions
 
 | Field | Default | What it does |
 |---|---|---|
@@ -145,7 +145,7 @@ Rules for `Track`:
 | `RetryBaseMs` | 1000 | Base wait between retries. Minimum 1. |
 | `Debug` | false | Writes SDK messages to the Unity console. |
 
-`PlayEarnOptions` is serializable, so you can declare `[SerializeField] PlayEarnOptions options;` in a MonoBehaviour and fill it in the Inspector, as the sample does.
+`PlayTokenOptions` is serializable, so you can declare `[SerializeField] PlayTokenOptions options;` in a MonoBehaviour and fill it in the Inspector, as the sample does.
 
 ## What this SDK does and does NOT do
 
@@ -170,16 +170,16 @@ Every request carries these headers:
 
 | Header | Value |
 |---|---|
-| `PlayEarn-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.3.0; platform=WindowsPlayer` |
-| `PlayEarn-Request-Id` | A random ID, the same on every retry of one batch |
-| `PlayEarn-Attempt` | 1 on the first try, then 2, 3 and so on |
-| `PlayEarn-Sent-At` | The device time of this attempt, in UTC |
+| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.4.0; platform=WindowsPlayer` |
+| `PlayToken-Request-Id` | A random ID, the same on every retry of one batch |
+| `PlayToken-Attempt` | 1 on the first try, then 2, 3 and so on |
+| `PlayToken-Sent-At` | The device time of this attempt, in UTC |
 | `traceparent` | A random W3C trace context |
 | `Content-Type` | `application/json`, on requests with a body |
 
 Credentials:
 
-- The API key goes in a `PlayEarn-Key` header only on the request that creates a guest player.
+- The API key goes in a `PlayToken-Key` header only on the request that creates a guest player.
 - Event requests send `Authorization: Bearer <access token>`.
 - Refreshing a session sends the refresh token in the request body.
 
@@ -187,13 +187,13 @@ The server answers the guest request with a guest player id and an access token 
 
 ### Data stored on the device
 
-The SDK writes one `PlayerPrefs` entry, under the key `playearn.session.<your API key>`. Its value is JSON with `playerId`, `accessToken` and `refreshToken`. PlayerPrefs is not encrypted. After storing the session, the SDK calls `PlayerPrefs.Save`, so that a rotated refresh token survives a crash. This also writes any of your game's own PlayerPrefs changes that are not saved yet.
+The SDK writes one `PlayerPrefs` entry, under the key `playtoken.session.<your API key>`. Its value is JSON with `playerId`, `accessToken` and `refreshToken`. PlayerPrefs is not encrypted. After storing the session, the SDK calls `PlayerPrefs.Save`, so that a rotated refresh token survives a crash. This also writes any of your game's own PlayerPrefs changes that are not saved yet.
 
-When the app is paused, loses focus or quits, and events are still queued, the SDK writes them to a second entry, `playearn.queue.<your API key>`, and calls `PlayerPrefs.Save`. Its value is a JSON array of the queued events, exactly as they would be sent. If the array would be longer than 262,144 characters, only the newest events that fit are saved. The next `Init` queues them again ahead of new events and empties the entry once they are sent. `SetEnabled(false)` empties it too.
+When the app is paused, loses focus or quits, and events are still queued, the SDK writes them to a second entry, `playtoken.queue.<your API key>`, and calls `PlayerPrefs.Save`. Its value is a JSON array of the queued events, exactly as they would be sent. If the array would be longer than 262,144 characters, only the newest events that fit are saved. The next `Init` queues them again ahead of new events and empties the entry once they are sent. `SetEnabled(false)` empties it too.
 
 Nothing else is written to disk.
 
-To start a fresh guest player, for example in tests, delete the PlayerPrefs key `playearn.session.<your API key>` before `Init`.
+To start a fresh guest player, for example in tests, delete the PlayerPrefs key `playtoken.session.<your API key>` before `Init`.
 
 ### Data never sent
 
@@ -203,14 +203,14 @@ The SDK code does not read or send any of these:
 - Automatic events. Only the events you pass to `Track` are sent.
 - Crash reports or performance data.
 - Location.
-- Anything else about the device, other than the Unity platform name in `PlayEarn-Client`. The device clock does leave the device, in `timestamp` and `PlayEarn-Sent-At`.
+- Anything else about the device, other than the Unity platform name in `PlayToken-Client`. The device clock does leave the device, in `timestamp` and `PlayToken-Sent-At`.
 
 As with any HTTP request, the server sees the IP address of the device.
 
 ### How to disable
 
 - Never call `Init`. The SDK then does nothing.
-- Call `PlayEarn.SetEnabled(false)`. This drops every queued event and the batch being sent, deletes any queue saved by an earlier pause or quit, ignores later `Track` calls and starts no new sends. A request already on the way still finishes. It does not create a guest player while off.
+- Call `PlayToken.SetEnabled(false)`. This drops every queued event and the batch being sent, deletes any queue saved by an earlier pause or quit, ignores later `Track` calls and starts no new sends. A request already on the way still finishes. It does not create a guest player while off.
 - You can call `SetEnabled(false)` before `Init`. The setting is kept and applied when `Init` runs. In Linked mode, opting out before a player reconnects invalidates previous queues for the same publishable key. An older saved record for a player can remain in storage until that player reconnects, when the SDK discards it before sending.
 - `SetEnabled(true)` turns sending back on for new events. Dropped events do not come back.
 
@@ -243,7 +243,7 @@ Queue and loss:
 - The queue holds at most 1000 events. When it is full, the oldest event is dropped to make room.
 - Events live in memory while the game runs. When the app is paused, loses focus or quits, the SDK first saves the queue to `PlayerPrefs`, then starts a flush. The next `Init` sends the saved events again with the same ids, so the server counts each one once. If the game crashes or is killed with no pause, focus loss or quit before it, the events queued since the last save are lost.
 - The SDK starts a flush when the app is paused, loses focus or quits. A send at quit is best effort, because the app may close before the request is sent. If a flush is already running, for example one waiting to retry, it is joined and not restarted, so during an outage the flush at quit may send nothing.
-- Turn on `Debug` to see these events in the Unity console, with the prefix `[PlayEarn]`.
+- Turn on `Debug` to see these events in the Unity console, with the prefix `[PlayToken]`.
 
 Rewards, portal and spend calls:
 
@@ -292,7 +292,7 @@ Anything you put in event properties is yours to declare. Do not put personal da
 
 ## Troubleshooting
 
-Turn on `Debug` first. Every case below leaves a `[PlayEarn]` line in the console.
+Turn on `Debug` first. Every case below leaves a `[PlayToken]` line in the console.
 
 | What you see | Why, and the fix |
 |---|---|
