@@ -25,10 +25,12 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 - The fields of `PlayEarnRewards`, `PlayEarnPortalLink`, `PlayEarnSpend` and `PlayEarnStats` are now read-only properties. Code that reads them needs no change.
 - `Init` outside Play Mode does nothing. Before, it left a `PlayEarn` GameObject in the open scene.
-- With `Debug` on, an event result status the SDK does not know is logged before the event is dropped.
 
 ### Fixed
 
+- Malformed event acknowledgements leave the batch and delivery counters intact for a retry.
+- Disabling Linked collection before reconnecting invalidates previously saved events for the same key.
+- Stopping Test Capture during pairing ignores the late credential.
 - The Package Manager Quick start pairs with Studio Test capture so it works with a regular Test channel.
 - A `Flush` that was waiting to retry never finished if the `PlayEarn` GameObject was destroyed. It now finishes with `disabled`.
 

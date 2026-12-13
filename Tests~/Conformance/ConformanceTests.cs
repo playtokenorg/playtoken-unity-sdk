@@ -57,7 +57,7 @@ namespace PlayEarnConformance
         public int? Status;
         public double? RetryAfter;
         public bool Network;
-        public bool DropResponse;
+        public bool DropResponse, RepeatFirstAcknowledgement;
     }
 
     sealed class Recorded
@@ -70,6 +70,7 @@ namespace PlayEarnConformance
         public double StartedAt;
         public double EndedAt;
         public int Overlapping;
+        public bool InvalidAcknowledgements;
     }
 
     sealed class ConformancePlatform : IPlayEarnPlatform
@@ -200,6 +201,14 @@ namespace PlayEarnConformance
                 if (fault != null && fault.DropResponse) throw new HttpRequestException("injected lost response");
                 rec.Status = real.Status;
                 rec.Response = string.IsNullOrEmpty(real.Body) ? null : Json.Parse(real.Body);
+                if (fault?.RepeatFirstAcknowledgement == true)
+                {
+                    Assert.That(real.Status, Is.EqualTo(202));
+                    var results = (List<object>)((Dictionary<string, object>)rec.Response)["results"];
+                    Assert.That(results, Has.Count.GreaterThan(1));
+                    rec.InvalidAcknowledgements = true;
+                    real.Body = Json.Write(new { results = Enumerable.Repeat(results[0], results.Count) });
+                }
                 return real;
             }
             finally
@@ -413,7 +422,7 @@ namespace PlayEarnConformance
         static void CheckResults(List<Recorded> window, Dictionary<string, object> e)
         {
             var results = window
-                .Where(r => (r.Path == "/v1/sdk/events" || r.Path == "/v1/sdk/capture/events") && r.Status == 202)
+                .Where(r => (r.Path == "/v1/sdk/events" || r.Path == "/v1/sdk/capture/events") && r.Status == 202 && !r.InvalidAcknowledgements)
                 .SelectMany(r => (List<object>)((Dictionary<string, object>)r.Response)["results"])
                 .Cast<Dictionary<string, object>>()
                 .ToList();
@@ -451,6 +460,7 @@ namespace PlayEarnConformance
             public ConformancePlatform Platform;
             public PlayEarnClient Sdk;
             string apiKey = "";
+            PlayEarnOptions options;
             string fixtureId, fixtureKey, signInCode;
 
             static async Task<Dictionary<string, object>> FixtureCall(string path, object body)
@@ -499,7 +509,7 @@ namespace PlayEarnConformance
                     {
                         Sdk?.Stop();
                         apiKey = await Key(step.TryGetValue("key", out var k) ? (string)k : "token");
-                        var options = new PlayEarnOptions { ApiUrl = Api, RetryBaseMs = 50 };
+                        options = new PlayEarnOptions { ApiUrl = Api, RetryBaseMs = 50 };
                         var clientVersion = PlayEarnClient.Version;
                         if (step.TryGetValue("options", out var opts))
                         {
@@ -522,6 +532,12 @@ namespace PlayEarnConformance
                         if (startCode != null) throw new StepError(startCode);
                         return null;
                     }
+                    case "restartOffline":
+                        Sdk.Persist();
+                        Sdk.Stop();
+                        Sdk = PlayEarnClient.Create(apiKey, options, Platform);
+                        RequireSuccess(await Sdk.Start());
+                        return null;
                     case "beginSignIn":
                     {
                         var request = Succeeded(await Sdk.BeginSignIn(), r => r.Error);
@@ -597,6 +613,7 @@ namespace PlayEarnConformance
                             RetryAfter = step.TryGetValue("retryAfter", out var ra) ? Convert.ToDouble(ra) : (double?)null,
                             Network = step.TryGetValue("network", out var net) && (bool)net,
                             DropResponse = step.TryGetValue("dropResponse", out var drop) && (bool)drop,
+                            RepeatFirstAcknowledgement = step.TryGetValue("repeatFirstAcknowledgement", out var repeat) && (bool)repeat,
                         });
                         return null;
                     default:

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +29,7 @@ namespace PlayEarnUnitTests
     {
         public int Status;
         public string Body;
+        string[] statuses;
         public string RetryAfter;
         public Fault Fault;
         public Held Held;
@@ -40,14 +42,19 @@ namespace PlayEarnUnitTests
 
         public static Answer Code(int status, string code, string retryAfter = null) => Of(status, "{\"code\":\"" + code + "\"}", retryAfter);
 
-        public static Answer Results(params string[] statuses)
+        public static Answer Results(params string[] statuses) => new Answer { Status = 200, statuses = statuses };
+
+        public string BodyFor(Request request)
         {
-            var items = statuses.Select(s =>
+            if (statuses == null) return Body;
+            var ids = request.EventIds;
+            Assert.That(statuses, Has.Length.EqualTo(ids.Count));
+            var results = statuses.Select((value, index) =>
             {
-                var parts = s.Split(':');
-                return parts.Length == 1 ? "{\"status\":\"" + s + "\"}" : "{\"status\":\"" + parts[0] + "\",\"reason\":\"" + parts[1] + "\"}";
+                var parts = value.Split(':', 2);
+                return new { id = ids[index], status = parts[0], reason = parts.Length == 2 ? parts[1] : "" };
             });
-            return Of(200, "{\"results\":[" + string.Join(",", items) + "]}");
+            return JsonSerializer.Serialize(new { results });
         }
     }
 
@@ -112,6 +119,7 @@ namespace PlayEarnUnitTests
         public DelayFault DelayFault;
         public int Saves;
         public Action Wake;
+        public Action<string> OnLog;
 
         public ScriptedPlatform(Dictionary<string, string> store = null) { Store = store ?? new Dictionary<string, string>(); }
 
@@ -201,7 +209,7 @@ namespace PlayEarnUnitTests
         internal PlayEarnResponse Complete(Request request, Answer answer)
         {
             lock (gate) if (request.Path == Paths.Events) eventsInFlight--;
-            return answer == null ? null : new PlayEarnResponse { Status = answer.Status, Body = answer.Body, RetryAfter = answer.RetryAfter };
+            return answer == null ? null : new PlayEarnResponse { Status = answer.Status, Body = answer.BodyFor(request), RetryAfter = answer.RetryAfter };
         }
 
         internal Answer Default(Request request)
@@ -293,6 +301,7 @@ namespace PlayEarnUnitTests
         {
             if (ThrowOnLog) throw new InvalidOperationException("log");
             lock (gate) logs.Add(message);
+            OnLog?.Invoke(message);
         }
     }
 
@@ -369,8 +378,17 @@ namespace PlayEarnUnitTests
         readonly Queue<(SendOrPostCallback callback, object state)> work = new Queue<(SendOrPostCallback, object)>();
 
         public int Waiting { get { lock (work) return work.Count; } }
+        public bool RejectNextSchedule;
 
-        public override void Post(SendOrPostCallback d, object state) { lock (work) work.Enqueue((d, state)); }
+        public override void Post(SendOrPostCallback d, object state)
+        {
+            if (RejectNextSchedule && state == null)
+            {
+                RejectNextSchedule = false;
+                throw new InvalidOperationException("the platform stopped accepting queued callbacks");
+            }
+            lock (work) work.Enqueue((d, state));
+        }
 
         public void Pump()
         {

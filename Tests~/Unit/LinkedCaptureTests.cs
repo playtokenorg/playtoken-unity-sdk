@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Threading;
 using NUnit.Framework;
 using PlayEarnSdk;
 
@@ -79,6 +80,119 @@ namespace PlayEarnUnitTests
             Assert.That(original.Client.Queued, Is.EqualTo(1));
             Assert.That(original.Run(original.Client.Flush()), Is.Null);
             Assert.That(original.SentIds, Is.EqualTo(ids));
+        }
+
+        [Test]
+        public void DisablingBeforeReconnectRetiresAnEarlierLinkedQueue()
+        {
+            var prior = Linked();
+            Connect(prior);
+            var before = prior.Client.Track("before.opt_out");
+            prior.Client.Persist();
+            prior.Client.Stop();
+            var restored = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(prior.Platform.Store));
+
+            restored.Client.Enabled = false;
+            restored.Client.Enabled = true;
+            Connect(restored);
+            Assert.That(restored.Client.Queued, Is.Zero);
+            var after = restored.Client.Track("after.opt_out");
+            Assert.That(restored.Run(restored.Client.Flush()), Is.Null);
+            Assert.That(restored.SentIds, Is.EqualTo(new[] { after }));
+            Assert.That(restored.SentIds, Does.Not.Contain(before));
+        }
+
+        [Test]
+        public void EventsTrackedAfterOptOutCanSurviveAnotherRestart()
+        {
+            var h = Linked();
+            Connect(h);
+            var key = Harness.QueueKey + ".verified.verified";
+            h.Client.Track("before");
+            h.Client.Persist();
+
+            h.Client.Enabled = false;
+            Assert.That(h.Platform.Store[key], Is.Empty);
+            h.Client.Enabled = true;
+            var after = h.Client.Track("after");
+            h.Client.Persist();
+            h.Client.Stop();
+
+            var restarted = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            Connect(restarted);
+            Assert.That(restarted.Run(restarted.Client.Flush()), Is.Null);
+            Assert.That(restarted.SentIds, Is.EqualTo(new[] { after }));
+        }
+
+        [Test]
+        public void AStaleLinkedInstanceCannotOverwriteQueuesSavedAfterOptOut()
+        {
+            var old = Linked();
+            Connect(old);
+            old.Client.Track("stale");
+            var newer = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(old.Platform.Store));
+            newer.Client.Enabled = false;
+            newer.Client.Enabled = true;
+            Connect(newer);
+            var fresh = newer.Client.Track("current");
+            newer.Client.Persist();
+            old.Client.Persist();
+
+            var restored = Harness.Started(o => o.Mode = PlayEarnMode.Linked, new ScriptedPlatform(old.Platform.Store));
+            Connect(restored);
+            Assert.That(restored.Run(restored.Client.Flush()), Is.Null);
+            Assert.That(restored.SentIds, Is.EqualTo(new[] { fresh }));
+        }
+
+        [Test]
+        public void ALinkedQueueStaysInMemoryWhenConsentCannotBeRead()
+        {
+            var h = Linked();
+            Connect(h);
+            h.Client.Track("unsent");
+            h.Platform.ThrowOnLoad = true;
+            h.Client.Persist();
+            Assert.That(h.Platform.Store, Is.Empty);
+            Assert.That(h.Platform.Logs, Has.Some.EqualTo("load failed: load"));
+            h.Platform.ThrowOnLoad = false;
+            h.Client.Persist();
+            Assert.That(h.Platform.Store[Harness.QueueKey + ".verified.verified"], Is.Not.Empty);
+        }
+
+        [Test]
+        public void OptOutOnThePlatformContextPersistsBeforeTheGameContinues()
+        {
+            var context = new ManualContext();
+            var h = new Harness(o => o.Mode = PlayEarnMode.Linked, context: context);
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                h.Client.Enabled = false;
+                Assert.That(h.Platform.Store[Harness.QueueKey + ".consent"], Is.Not.Empty);
+                Assert.That(context.Waiting, Is.Zero);
+                h.Client.Stop();
+                h.Client.Enabled = false;
+                Assert.That(h.Platform.Saves, Is.EqualTo(1));
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(h.TestThread); }
+        }
+
+        [Test]
+        public void StoppingACaptureDuringPairingDiscardsTheLateCredential()
+        {
+            var h = Capturing();
+            var held = h.Platform.Hold(Pair);
+            var pairing = h.Client.StartTestCapture("code");
+            h.Client.StopTestCapture();
+            held.Release(Answer.Of(200, CaptureSession));
+
+            Assert.That(h.Run(pairing), Is.EqualTo("invalid_session_state"));
+            Assert.That(h.Client.Track("stopped.capture"), Is.Null);
+            Assert.That(h.Platform.RequestsTo(Capture), Is.Empty);
+
+            h.Platform.Reply(Pair, Answer.Of(200, CaptureSession));
+            Assert.That(h.Run(h.Client.StartTestCapture("another-code")), Is.Null);
+            Assert.That(h.Client.Track("new.capture"), Is.Not.Null);
         }
 
         [Test]
@@ -187,6 +301,25 @@ namespace PlayEarnUnitTests
         }
 
         [Test]
+        public void ASlowSignOutRejectsAnotherSignOutAndClearsTheLocalSessionImmediately()
+        {
+            var h = Linked();
+            Connect(h);
+            var held = h.Platform.Hold(Out);
+            var leaving = h.Client.SignOut();
+
+            Assert.That(held.Started, Is.True);
+            Assert.That(leaving.IsCompleted, Is.False);
+            Assert.That(h.Client.PlayerId, Is.Null);
+            Assert.That(h.Client.Track("after.sign_out"), Is.Null);
+            Assert.That(h.Run(h.Client.SignOut()), Is.EqualTo("invalid_session_state"));
+
+            held.Release(Answer.Of(204));
+            Assert.That(h.Run(leaving), Is.Null);
+            Assert.That(h.Platform.RequestsTo(Out), Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public void SignOutWhileRefreshingDiscardsTheRotatedSession()
         {
             var h = Linked();
@@ -198,6 +331,26 @@ namespace PlayEarnUnitTests
             Assert.That(h.Run(h.Client.SignOut()), Is.Null);
             refresh.Release(Answer.Of(200, Session));
             Assert.That(h.Run(rewards).Error, Is.EqualTo("invalid_session_state"));
+            Assert.That(h.Client.PlayerId, Is.Null);
+        }
+
+        [Test]
+        public void SigningOutWhenAnUnauthorizedResponseIsReportedDoesNotRefreshTheSession()
+        {
+            var h = Linked();
+            Connect(h);
+            h.Platform.Reply(Paths.Rewards, Answer.Of(401));
+            h.Platform.Reply(Out, Answer.Of(204));
+            var signOutResult = "sign-out did not run";
+            h.Platform.OnLog = message =>
+            {
+                if (message == "GET /v1/sdk/players/me/rewards answered 401, attempt 1")
+                    signOutResult = h.Run(h.Client.SignOut());
+            };
+
+            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("invalid_session_state"));
+            Assert.That(signOutResult, Is.Null);
+            Assert.That(h.Platform.RequestsTo(Paths.Refresh), Is.Empty);
             Assert.That(h.Client.PlayerId, Is.Null);
         }
 

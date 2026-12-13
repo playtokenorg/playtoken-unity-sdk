@@ -166,8 +166,8 @@ namespace PlayEarnSdk
         readonly Queue<string> queue = new Queue<string>();
         StringBuilder eventText = new StringBuilder();
         readonly Random random = new Random();
-        readonly string apiKey, apiUrl, storageKey, queuePrefix;
-        string queueKey;
+        readonly string apiKey, apiUrl, storageKey, queuePrefix, queueGenerationKey;
+        string queueKey, queueGeneration;
         readonly int flushAt, flushIntervalMs, retryBaseMs;
         readonly bool debug;
         readonly PlayEarnMode mode;
@@ -176,7 +176,7 @@ namespace PlayEarnSdk
         string pollToken;
         readonly IPlayEarnPlatform platform;
         readonly SynchronizationContext context = SynchronizationContext.Current;
-        readonly SendOrPostCallback flushCallback, timerCallback, forgetCallback;
+        readonly SendOrPostCallback flushCallback, timerCallback, forgetCallback, retireLinkedCallback;
         bool enabled = true, stopped, timerArmed;
         int dropped, failures, accepted, duplicates, rejected, retried;
         bool flushPosted, saved;
@@ -192,6 +192,7 @@ namespace PlayEarnSdk
             apiUrl = options.ApiUrl.TrimEnd('/');
             storageKey = "playearn.session." + apiKey;
             queuePrefix = "playearn.queue." + apiKey;
+            queueGenerationKey = queuePrefix + ".consent";
             queueKey = queuePrefix;
             flushAt = Math.Min(Math.Max(options.FlushAt, 1), MaxBatch);
             flushIntervalMs = Math.Max(options.FlushIntervalMs, 0);
@@ -201,6 +202,7 @@ namespace PlayEarnSdk
             flushCallback = FlushInBackground;
             timerCallback = RunTimer;
             forgetCallback = _ => ForgetSaved();
+            retireLinkedCallback = _ => RetireLinkedQueue();
         }
 
         public static PlayEarnClient Create(string apiKey, PlayEarnOptions options, IPlayEarnPlatform platform)
@@ -218,7 +220,12 @@ namespace PlayEarnSdk
             {
                 bool forget;
                 lock (gate) { enabled = value; if (!value) DropQueued(); forget = !value && saved; }
-                if (forget) Schedule(forgetCallback);
+                if (!value && mode == PlayEarnMode.Linked)
+                {
+                    if (context == SynchronizationContext.Current) RetireLinkedQueue();
+                    else Schedule(retireLinkedCallback);
+                }
+                else if (forget) Schedule(forgetCallback);
             }
         }
 
@@ -277,7 +284,7 @@ namespace PlayEarnSdk
             {
                 Session previous;
                 lock (gate) { previous = session; session = null; pollToken = null; sessionGeneration++; DropQueued(); saved = false; }
-                if (queueKey != queuePrefix) Store(queueKey, "");
+                if (queueKey != queuePrefix) WriteSaved(queueKey, queueGeneration, null);
                 if (previous == null) return null;
                 var answer = await Request("POST", "/v1/sdk/sign-out", NewId(), 1, null, null, Json.Object("refreshToken", previous.RefreshToken));
                 return Succeeded(answer) ? null : Code(answer, Json.Parse(answer.Body));
@@ -288,26 +295,37 @@ namespace PlayEarnSdk
         internal Task<string> StartTestCapture(string code) => OnPlatform(async () =>
         {
             if (string.IsNullOrWhiteSpace(code)) return "invalid_input";
-            if (!BeginChange(PlayEarnMode.Capture, session != null)) return "invalid_session_state";
+            int generation;
+            lock (gate)
+            {
+                if (!BeginChange(PlayEarnMode.Capture, session != null)) return "invalid_session_state";
+                generation = sessionGeneration;
+            }
             try
             {
                 var answer = await Request("POST", "/v1/sdk/capture/pair", NewId(), 1, "PlayEarn-Key", apiKey, Json.Object("code", code.Trim()));
                 var root = Json.Parse(answer.Body);
-                if (!Succeeded(answer)) return SessionError(answer, root);
-                if (!Active) return "disabled";
-                var token = Json.Text(root, "accessToken");
-                if (token == null) return "invalid_session_answer";
-                lock (gate) session = new Session { AccessToken = token };
-                return null;
+                lock (gate)
+                {
+                    if (!enabled || stopped) return "disabled";
+                    if (sessionGeneration != generation) return "invalid_session_state";
+                    if (!Succeeded(answer)) return SessionError(answer, root);
+                    var token = Json.Text(root, "accessToken");
+                    if (token == null) return "invalid_session_answer";
+                    session = new Session { AccessToken = token };
+                    return null;
+                }
             }
-            finally { EndChange(); }
+            finally { lock (gate) if (sessionGeneration == generation) changing = false; }
         }, AsCode);
 
         internal void StopTestCapture()
         {
             lock (gate)
             {
-                if (mode != PlayEarnMode.Capture || changing) return;
+                if (mode != PlayEarnMode.Capture) return;
+                sessionGeneration++;
+                changing = false;
                 session = null;
                 DropQueued();
             }
@@ -340,6 +358,7 @@ namespace PlayEarnSdk
         public void Persist()
         {
             var events = new List<string>();
+            string key, generation;
             lock (gate)
             {
                 if (stopped || mode == PlayEarnMode.Capture || mode == PlayEarnMode.Linked && session == null) return;
@@ -350,8 +369,10 @@ namespace PlayEarnSdk
                 }
                 if (events.Count == 0 && !saved) return;
                 saved = events.Count > 0;
+                key = queueKey;
+                generation = queueGeneration;
             }
-            Store(queueKey, events.Count == 0 ? "" : Json.Strings(events, MaxSavedChars));
+            WriteSaved(key, generation, events);
         }
 
         public string PlayerId { get { lock (gate) return session?.PlayerId; } }
@@ -406,12 +427,20 @@ namespace PlayEarnSdk
 
         void Restore()
         {
-            string stored = null;
-            try { stored = platform.Load(queueKey); }
-            catch (Exception e) { Log("load failed: " + e.Message); }
+            string stored, generation;
+            try
+            {
+                stored = platform.Load(queueKey);
+                generation = mode == PlayEarnMode.Linked ? platform.Load(queueGenerationKey) : null;
+            }
+            catch (Exception e) { Log("load failed: " + e.Message); return; }
+            if (generation == null && queueGeneration != null) return;
+            queueGeneration = generation;
             if (string.IsNullOrEmpty(stored)) return;
+            var root = Json.Parse(stored);
+            if (generation != null) root = Json.Text(root, "generation") == generation ? Json.Field(root, "events") : null;
             var events = new List<string>();
-            if (Json.Parse(stored) is List<object> items)
+            if (root is List<object> items)
                 foreach (var item in items)
                     if (item is string json && Json.Text(Json.Parse(json), "id") != null) events.Add(json);
             var restored = 0;
@@ -429,14 +458,48 @@ namespace PlayEarnSdk
                 }
                 saved = restored > 0;
             }
-            if (restored == 0) Store(queueKey, "");
+            if (restored == 0) WriteSaved(queueKey, generation, null);
             else { Log("restored " + restored + " events saved by an earlier run"); RearmTimer(); }
         }
 
         void ForgetSaved()
         {
-            lock (gate) { if (!saved || stopped || pending != null || queue.Count > 0) return; saved = false; }
-            Store(queueKey, "");
+            string key, generation;
+            lock (gate)
+            {
+                if (!saved || stopped || pending != null || queue.Count > 0) return;
+                saved = false;
+                key = queueKey;
+                generation = queueGeneration;
+            }
+            WriteSaved(key, generation, null);
+        }
+
+        void RetireLinkedQueue()
+        {
+            string key, generation;
+            lock (gate)
+            {
+                if (stopped) return;
+                key = queueKey;
+                queueGeneration = generation = NewId();
+                saved = false;
+            }
+            Store(queueGenerationKey, generation);
+            if (key != queuePrefix) Store(key, "");
+        }
+
+        void WriteSaved(string key, string generation, List<string> events)
+        {
+            try
+            {
+                if (mode == PlayEarnMode.Linked && generation != platform.Load(queueGenerationKey)) return;
+                if (events == null || events.Count == 0) { Store(key, ""); return; }
+                if (generation == null) { Store(key, Json.Strings(events, MaxSavedChars)); return; }
+                var prefix = "{\"generation\":\"" + generation + "\",\"events\":";
+                Store(key, prefix + Json.Strings(events, MaxSavedChars - prefix.Length - 1) + "}");
+            }
+            catch (Exception e) { Log("load failed: " + e.Message); }
         }
 
         void Store(string key, string value)
@@ -543,8 +606,7 @@ namespace PlayEarnSdk
 
         async void RunTimer(object state)
         {
-            try { if (Active) await Wait(flushIntervalMs); }
-            catch (Exception e) { Log("timer failed: " + e.Message); }
+            if (Active) await Wait(flushIntervalMs);
             lock (gate) timerArmed = false;
             FlushInBackground(state);
         }
@@ -655,21 +717,46 @@ namespace PlayEarnSdk
             var sent = batch.Events.Count;
             var matches = results != null && results.Count == sent;
             if (!matches) { Log("kept " + sent + " events because the answer had " + (results?.Count ?? 0) + " results"); return false; }
-            var retry = new List<string>();
-            int accepts = 0, duplicateCount = 0, rejects = 0;
-            for (var i = 0; i < sent; i++)
+            var acknowledgements = new Dictionary<string, object>(sent);
+            foreach (var result in results)
             {
-                var status = Json.Text(results[i], "status");
-                if (status == "retry") retry.Add(batch.Events[i]);
+                var id = Json.Text(result, "id");
+                if (id == null || !acknowledgements.TryAdd(id, result)) return InvalidAcknowledgements(sent);
+            }
+
+            var retry = new List<string>();
+            var reasons = new List<string>();
+            int accepts = 0, duplicateCount = 0;
+            foreach (var payload in batch.Events)
+            {
+                var id = Json.Text(Json.Parse(payload), "id");
+                if (!acknowledgements.TryGetValue(id, out var result)) return InvalidAcknowledgements(sent);
+                var status = Json.Text(result, "status");
+                if (status == "retry") retry.Add(payload);
                 else if (status == "accepted") accepts++;
                 else if (status == "duplicate") duplicateCount++;
-                else if (status == "rejected") { rejects++; Log("event rejected: " + Json.Text(results[i], "reason")); }
-                else Log("dropped an event with the unknown result status " + status);
+                else if (status == "rejected") reasons.Add(Json.Text(result, "reason"));
+                else return InvalidAcknowledgements(sent);
             }
-            lock (gate) { batch.Events = retry; accepted += accepts; duplicates += duplicateCount; rejected += rejects; retried += retry.Count; }
-            if (retry.Count == 0) Release(batch);
+            lock (gate)
+            {
+                if (pending != batch) return true;
+                batch.Events = retry;
+                accepted += accepts;
+                duplicates += duplicateCount;
+                rejected += reasons.Count;
+                retried += retry.Count;
+                if (retry.Count == 0) pending = null;
+            }
+            foreach (var reason in reasons) Log("event rejected: " + reason);
             Log(sent - retry.Count + " events left the batch, " + retry.Count + " to retry");
             return retry.Count == 0;
+        }
+
+        bool InvalidAcknowledgements(int sent)
+        {
+            Log("kept " + sent + " events because the answer did not acknowledge every event");
+            return false;
         }
 
         int Backoff(int failures, string retryAfter)
@@ -681,12 +768,16 @@ namespace PlayEarnSdk
         static int Hinted(string retryAfter) =>
             int.TryParse(retryAfter, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) ? (int)Math.Min(MaxWaitMs, seconds * 1000L) : 0;
 
-        Task<string> EnsureSession()
+        Task<string> WhileSessionMissing(Func<Task<string>> work)
         {
             lock (gate) if (!enabled || stopped || session != null) return Done;
-            if (mode != PlayEarnMode.Legacy) return Task.FromResult("invalid_session_state");
-            return Join(ref sessionWork, go => RunSessionWork(go, LoadOrCreateSession));
+            return work();
         }
+
+        Task<string> EnsureSession() => WhileSessionMissing(() =>
+            mode == PlayEarnMode.Legacy
+                ? Join(ref sessionWork, go => RunSessionWork(go, () => WhileSessionMissing(LoadOrCreateSession)))
+                : Task.FromResult("invalid_session_state"));
 
         async Task<string> RunSessionWork(Task go, Func<Task<string>> work)
         {
@@ -698,7 +789,6 @@ namespace PlayEarnSdk
 
         async Task<string> LoadOrCreateSession()
         {
-            lock (gate) if (!enabled || stopped || session != null) return null;
             string stored = null;
             try { stored = platform.Load(storageKey); }
             catch (Exception e) { Log("load failed: " + e.Message); }
@@ -708,13 +798,15 @@ namespace PlayEarnSdk
             return null;
         }
 
+        bool CanRefreshLinkedSession(Session current) => session == current && !changing;
+
         Task<string> Refresh()
         {
             Session current;
             lock (gate)
             {
                 current = session;
-                if (mode == PlayEarnMode.Linked && (current == null || changing)) return Task.FromResult("invalid_session_state");
+                if (mode == PlayEarnMode.Linked && (current == null || !CanRefreshLinkedSession(current))) return Task.FromResult("invalid_session_state");
             }
             return Authenticate(current);
         }
@@ -731,7 +823,7 @@ namespace PlayEarnSdk
             {
                 lock (gate)
                 {
-                    if (mode == PlayEarnMode.Linked && (session != current || changing)) return "invalid_session_state";
+                    if (mode == PlayEarnMode.Linked && !CanRefreshLinkedSession(current)) return "invalid_session_state";
                     return Adopt(ReadSession(root, current?.PlayerId));
                 }
             }

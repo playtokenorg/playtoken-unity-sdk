@@ -366,6 +366,47 @@ namespace PlayEarnUnitTests
         }
 
         [Test]
+        public void APlatformThatRefusesToScheduleRestoredEventsReturnsAnError()
+        {
+            var earlier = Harness.Started();
+            var id = earlier.Client.Track("saved");
+            earlier.Client.Persist();
+            var context = new ManualContext { RejectNextSchedule = true };
+            var h = new Harness(platform: new ScriptedPlatform(earlier.Platform.Store), context: context);
+
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                Assert.That(h.Run(h.Client.Start()), Is.EqualTo("internal_error"));
+                Assert.That(h.Events, Is.Empty);
+                Assert.That(h.SavedQueue().Select(Harness.IdOf), Is.EqualTo(new[] { id }));
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(h.TestThread); }
+        }
+
+        [Test]
+        public void APlatformThatRefusesTheAutomaticRetryTimerKeepsTheUnsentEvent()
+        {
+            var context = new ManualContext();
+            var h = new Harness(o => { o.FlushAt = 1; o.RetryBaseMs = 1; }, context: context);
+            h.Platform.Wake = context.Pump;
+            Assert.That(Drive(h, context, h.Client.Start()), Is.Null);
+            h.Platform.ReplyTimes(Paths.Events, 8, () => Answer.Of(503));
+            h.Platform.OnLog = message =>
+            {
+                if (message == "events answered 503 for 1 events, attempt 8") context.RejectNextSchedule = true;
+            };
+
+            var id = h.Client.Track("retry_manually");
+            context.Pump();
+            while (h.Events.Count < 8) Assert.That(h.Platform.AdvanceToNextDelay(), Is.True);
+            Assert.That(h.Platform.Logs, Has.Some.EqualTo("automatic flush failed: the platform stopped accepting queued callbacks"));
+            Assert.That(h.Client.Queued, Is.EqualTo(1));
+            Assert.That(Drive(h, context, h.Client.Flush()), Is.Null);
+            Assert.That(h.Events.Last().EventIds, Is.EqualTo(new[] { id }));
+        }
+
+        [Test]
         public void TheTimerIsPostedToThePlatformContext()
         {
             var context = new ManualContext();

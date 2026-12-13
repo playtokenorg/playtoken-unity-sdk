@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Text.Json;
 using NUnit.Framework;
 
 namespace PlayEarnUnitTests
@@ -9,8 +10,8 @@ namespace PlayEarnUnitTests
         public void PerEventResultsDecideWhichEventsStayInTheBatch()
         {
             var h = Harness.Started(o => o.FlushAt = 50);
-            h.Platform.Reply(Paths.Events, Answer.Results("accepted", "duplicate", "rejected:invalid_name", "retry", "bogus"));
-            var ids = h.Track(5);
+            h.Platform.Reply(Paths.Events, Answer.Results("accepted", "duplicate", "rejected:invalid_name", "retry"));
+            var ids = h.Track(4);
 
             Assert.That(h.Run(h.Client.Flush()), Is.Null);
             var events = h.Events;
@@ -25,7 +26,6 @@ namespace PlayEarnUnitTests
             Assert.That(stats.Rejected, Is.EqualTo(1));
             Assert.That(stats.Retry, Is.EqualTo(1));
             Assert.That(h.Platform.Logs, Has.Some.EqualTo("event rejected: invalid_name"));
-            Assert.That(h.Platform.Logs, Has.Some.EqualTo("dropped an event with the unknown result status bogus"));
             Assert.That(h.Client.Queued, Is.EqualTo(0));
         }
 
@@ -52,6 +52,79 @@ namespace PlayEarnUnitTests
             Assert.That(h.Platform.Logs, Has.Some.StartsWith("kept 2 events because the answer had"));
         }
 
+        [TestCase("missing ID")]
+        [TestCase("duplicate ID")]
+        [TestCase("unknown ID")]
+        [TestCase("unknown status")]
+        public void SameLengthMalformedResultsKeepEveryEventAndLeaveStatsUnchanged(string variant)
+        {
+            var h = Harness.Started();
+            var ids = h.Track(2);
+            var secondId = variant switch
+            {
+                "missing ID" => null,
+                "duplicate ID" => ids[0],
+                "unknown ID" => "unrelated-event",
+                _ => ids[1],
+            };
+            var status = variant == "unknown status" ? "bogus" : "accepted";
+            var answer = JsonSerializer.Serialize(new
+            {
+                results = new[] { new { id = ids[0], status = "rejected" }, new { id = secondId, status } },
+            });
+            h.Platform.Reply(Paths.Events, Answer.Of(202, answer));
+            var retry = h.Platform.Hold(Paths.Events);
+            var sending = h.Client.Flush();
+
+            Assert.That(h.Client.Queued, Is.EqualTo(2));
+            Assert.That(h.Client.Stats.Rejected, Is.Zero);
+            Assert.That(h.Client.Stats.Accepted, Is.Zero);
+            Assert.That(h.Platform.AdvanceToNextDelay(), Is.True);
+            Assert.That(retry.Started, Is.True);
+            Assert.That(retry.Request.EventIds, Is.EqualTo(ids));
+            Assert.That(retry.Request.Header("PlayEarn-Request-Id"), Is.EqualTo(h.Events[0].Header("PlayEarn-Request-Id")));
+
+            retry.Release();
+            Assert.That(h.Run(sending), Is.Null);
+            Assert.That(h.Client.Stats.Accepted, Is.EqualTo(2));
+            Assert.That(h.Client.Stats.Rejected, Is.Zero);
+            Assert.That(h.Client.Queued, Is.Zero);
+        }
+
+        [Test]
+        public void ReorderedResultsSettleTheCorrespondingIds()
+        {
+            var h = Harness.Started();
+            var ids = h.Track(2);
+            var answer = JsonSerializer.Serialize(new
+            {
+                results = new[] { new { id = ids[1], status = "retry" }, new { id = ids[0], status = "accepted" } },
+            });
+            h.Platform.Reply(Paths.Events, Answer.Of(202, answer));
+
+            Assert.That(h.Run(h.Client.Flush()), Is.Null);
+            Assert.That(h.Events[1].EventIds, Is.EqualTo(new[] { ids[1] }));
+            Assert.That(h.Client.Stats.Accepted, Is.EqualTo(2));
+            Assert.That(h.Client.Stats.Retry, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void OptingOutWhileTheReceiptIsReportedLeavesCountersUnchanged()
+        {
+            var h = Harness.Started();
+            h.Client.Track("a");
+            h.Platform.OnLog = message =>
+            {
+                if (message.StartsWith("events answered ", System.StringComparison.Ordinal))
+                    h.Client.Enabled = false;
+            };
+
+            Assert.That(h.Run(h.Client.Flush()), Is.EqualTo("disabled"));
+            Assert.That(h.Events, Has.Count.EqualTo(1));
+            Assert.That(h.Client.Stats.Accepted, Is.Zero);
+            Assert.That(h.Client.Queued, Is.Zero);
+        }
+
         [Test]
         public void ABatchTheServerKeepsAskingToRetryEndsTheFlushWithRetry()
         {
@@ -68,8 +141,8 @@ namespace PlayEarnUnitTests
         public void AnyTwoHundredStatusCountsAsSuccess()
         {
             var h = Harness.Started();
-            h.Platform.Reply(Paths.Events, Answer.Of(207, "{\"results\":[{\"status\":\"accepted\"}]}"));
-            h.Client.Track("a");
+            var id = h.Client.Track("a");
+            h.Platform.Reply(Paths.Events, Answer.Of(207, $"{{\"results\":[{{\"id\":\"{id}\",\"status\":\"accepted\"}}]}}"));
 
             Assert.That(h.Run(h.Client.Flush()), Is.Null);
             Assert.That(h.Events, Has.Count.EqualTo(1));

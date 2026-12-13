@@ -68,7 +68,7 @@ Call `PlayEarn.BeginSignIn()` from a button your game owns. When the result's `E
 
 ### Capture test events
 
-Start a capture in Studio for the build's channel. Initialize with `Mode = PlayEarnMode.Capture` and call `PlayEarn.StartTestCapture(code)`. A null result means the SDK is ready to record test events using the usual `Track` and `Flush` methods. `StopTestCapture()` clears the local capture session. Stopping the run in Studio also revokes it at the API.
+Start a capture in Studio for the build's channel. Initialize with `Mode = PlayEarnMode.Capture` and call `PlayEarn.StartTestCapture(code)`. A null result means the SDK is ready to record test events using the usual `Track` and `Flush` methods. `StopTestCapture()` cancels a pending pairing and clears the local capture session. Stopping the run in Studio also revokes it at the API.
 
 Linked and capture credentials stay in memory. Reconnect the player or pair a new capture when the game restarts. Linked mode saves queued events to `PlayerPrefs` on pause, focus loss, and quit, and restores them only after the same player signs in again. Capture queues stay in memory.
 
@@ -211,7 +211,7 @@ As with any HTTP request, the server sees the IP address of the device.
 
 - Never call `Init`. The SDK then does nothing.
 - Call `PlayEarn.SetEnabled(false)`. This drops every queued event and the batch being sent, deletes any queue saved by an earlier pause or quit, ignores later `Track` calls and starts no new sends. A request already on the way still finishes. It does not create a guest player while off.
-- You can call `SetEnabled(false)` before `Init`. The setting is kept and applied when `Init` runs.
+- You can call `SetEnabled(false)` before `Init`. The setting is kept and applied when `Init` runs. In Linked mode, opting out before a player reconnects invalidates previous queues for the same publishable key. An older saved record for a player can remain in storage until that player reconnects, when the SDK discards it before sending.
 - `SetEnabled(true)` turns sending back on for new events. Dropped events do not come back.
 
 ### Failure behavior
@@ -225,7 +225,7 @@ When a send fails:
 - 401: the SDK refreshes the session and tries again. If the refresh answers 401, the SDK creates a new guest player, which has a new player id. If the refresh is refused with any other status that is not retryable, the SDK stops sending for the rest of the run and keeps the stored session, so it tries again with the same player at the next launch. A second 401 in the same flush, after a refresh that worked, is retried with backoff and without another refresh. If another call already replaced the access token, the SDK resends with the new token and does not refresh again.
 - 426: the server says this SDK version is too old. The SDK stops sending for the rest of the run and drops what is queued.
 - Any other 4xx (including 413): the SDK drops that batch and does not retry it.
-- If the server answers a batch event by event, events marked `rejected` are dropped and events marked `retry` are sent again. A success answer whose results do not match the batch keeps the batch and tries again later, as if the send had failed. For example, a Wi-Fi login page that answers 200 does not lose events. Sending again is safe because event ids never change.
+- If the server answers a batch event by event, events marked `rejected` are dropped and events marked `retry` are sent again. A success answer must contain one result with a known status for each sent event ID. A mismatched result set keeps the entire batch and leaves the delivery counters unchanged until the SDK receives a valid result set. For example, a Wi-Fi login page that answers 200 does not lose events. Sending again is safe because event ids never change.
 - If creating the first guest player fails with a status that is not retryable (for example a wrong API key), the SDK stops sending for the rest of the run.
 
 Retry timing:

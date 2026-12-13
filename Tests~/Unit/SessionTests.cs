@@ -258,6 +258,32 @@ namespace PlayEarnUnitTests
         }
 
         [Test]
+        public void ARequestWaitsForGuestCreationWhenAnotherRequestLostTheSession()
+        {
+            var h = Harness.Started();
+            var rewards = h.Platform.Hold(Paths.Rewards);
+            var reading = h.Client.Rewards();
+            h.Platform.Reply(Paths.Events, Answer.Of(401));
+            h.Platform.Reply(Paths.Refresh, Answer.Of(401));
+            var guest = h.Platform.Hold(Paths.Guest);
+            var eventId = h.Client.Track("pending");
+            var flushing = h.Client.Flush();
+            Assert.That(guest.Started, Is.True);
+            Assert.That(h.Client.PlayerId, Is.Null);
+
+            rewards.Release(Answer.Of(401));
+            Assert.That(reading.IsCompleted, Is.False);
+            guest.Release();
+
+            Assert.That(h.Run(flushing), Is.Null);
+            Assert.That(h.Run(reading).Error, Is.Null);
+            Assert.That(h.Platform.RequestsTo(Paths.Refresh), Has.Count.EqualTo(1));
+            Assert.That(h.Platform.RequestsTo(Paths.Guest), Has.Count.EqualTo(2));
+            Assert.That(h.Platform.RequestsTo(Paths.Rewards).Last().Header("Authorization"), Is.EqualTo("Bearer at-2"));
+            Assert.That(h.Events.Last().EventIds, Is.EqualTo(new[] { eventId }));
+        }
+
+        [Test]
         public void ConcurrentRefreshesShareOneRequest()
         {
             var h = Harness.Started();

@@ -56,7 +56,7 @@ namespace PlayEarnSdkTests
             const string pairing = "POST /v1/sdk/capture/pair";
             const string capturing = "POST /v1/sdk/capture/events";
             server.On(pairing, Reply.Json(200, "{\"accessToken\":\"capture-access\",\"runId\":\"capture-run\"}"));
-            server.On(capturing, Reply.Json(202, "{\"results\":[{\"status\":\"accepted\"}]}"));
+            server.On(capturing, request => Reply.Results(request));
             var options = Options();
             options.Mode = PlayEarnMode.Capture;
             PlayEarn.Init(apiKey, options);

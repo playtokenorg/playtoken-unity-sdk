@@ -274,7 +274,7 @@ namespace PlayEarnSdkTests
         [UnityTest]
         public IEnumerator PerEventResultsAreCountedAndRetryEventsAreResent()
         {
-            server.On(ScriptedServer.Events, request => Reply.Results(request, "accepted", "duplicate", "rejected", "retry", "unknown_status"));
+            server.On(ScriptedServer.Events, request => Reply.Results(request, "accepted", "duplicate", "rejected", "retry", "accepted"));
             yield return Started();
             var ids = new[] { PlayEarn.Track("a"), PlayEarn.Track("b"), PlayEarn.Track("c"), PlayEarn.Track("d"), PlayEarn.Track("e") };
             var flush = PlayEarn.Flush();
@@ -287,10 +287,29 @@ namespace PlayEarnSdkTests
             CollectionAssert.AreEqual(new[] { ids[3] }, events[1].EventIds());
             Assert.AreEqual(5, events[0].EventIds().Count);
             var stats = PlayEarn.Stats;
-            Assert.AreEqual(2, stats.Accepted);
+            Assert.AreEqual(3, stats.Accepted);
             Assert.AreEqual(1, stats.Duplicate);
             Assert.AreEqual(1, stats.Rejected);
             Assert.AreEqual(1, stats.Retry);
+            Assert.AreEqual(0, PlayEarn.Queued);
+        }
+
+        [UnityTest]
+        public IEnumerator AnUnknownStatusKeepsTheWholeBatchAndItsDeliveryIdentity()
+        {
+            server.On(ScriptedServer.Events, request => Reply.Results(request, "rejected", "unknown_status"));
+            yield return Started();
+            var ids = new[] { PlayEarn.Track("first"), PlayEarn.Track("second") };
+            var flush = PlayEarn.Flush();
+            yield return Finish(flush);
+
+            Assert.IsNull(Sdk.Done(flush, "Flush"));
+            var events = server.To(ScriptedServer.Events);
+            Assert.AreEqual(2, events.Count);
+            CollectionAssert.AreEqual(ids, events[1].EventIds());
+            Assert.AreEqual(events[0].Header("PlayEarn-Request-Id"), events[1].Header("PlayEarn-Request-Id"));
+            Assert.AreEqual(2, PlayEarn.Stats.Accepted);
+            Assert.AreEqual(0, PlayEarn.Stats.Rejected);
             Assert.AreEqual(0, PlayEarn.Queued);
         }
 
