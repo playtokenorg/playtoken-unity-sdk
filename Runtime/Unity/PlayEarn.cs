@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace PlayEarnSdk
 {
-    /// <summary>The Play.Earn SDK. Call <see cref="Init"/> once, then <see cref="Track"/> the events you choose.</summary>
+    /// <summary>The PlayToken SDK. Call <see cref="Init"/> once, then <see cref="Track"/> the events you choose.</summary>
     /// <remarks>
     /// No call throws into your game and no returned task faults. Failures come back as error codes, in the
     /// <c>Error</c> property of a result or as the result of <see cref="Flush"/>. Turn on

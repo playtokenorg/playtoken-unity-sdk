@@ -1,11 +1,11 @@
 {
   "name": "com.playearn.sdk",
   "version": "0.3.0",
-  "displayName": "Play.Earn SDK",
-  "description": "Send the gameplay events you choose from your Unity game to Play.Earn, read the player's rewards and spend points. Engine-free core, no device identifiers, never throws into your game.",
+  "displayName": "PlayToken SDK",
+  "description": "Send the gameplay events you choose from your Unity game to PlayToken, read the player's rewards and spend points. Engine-free core, no device identifiers, never throws into your game.",
   "unity": "2021.3",
   "keywords": [
-    "playearn",
+    "playtoken",
     "analytics",
     "events",
     "rewards",
@@ -16,7 +16,7 @@
     "com.unity.modules.unitywebrequest": "1.0.0"
   },
   "author": {
-    "name": "Play.Earn"
+    "name": "PlayToken"
   },
   "samples": [
     {

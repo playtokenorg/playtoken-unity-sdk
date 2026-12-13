@@ -4,11 +4,15 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the display name and installation links for PlayToken. The package ID and public C# API are unchanged.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added
 
-- Hosted Play.Earn account linking and Studio test capture. Set the mode explicitly and invoke sign-in or pairing from your own game UI.
+- Hosted PlayToken account linking and Studio test capture. Set the mode explicitly and invoke sign-in or pairing from your own game UI.
 
 - Queued events survive a restart. When the app is paused, loses focus or quits, the SDK saves the queue to `PlayerPrefs` under `playearn.queue.<your API key>`, and the next `Init` sends those events again with the same ids. Only the newest events that fit in 262,144 characters are saved. `SetEnabled(false)` empties the saved copy.
 - `PlayEarn.SdkVersion`, the version of the SDK.

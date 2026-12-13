@@ -16,7 +16,7 @@ Thanks for helping. Bug reports, fixes and docs improvements are all welcome. Fo
 | `Samples~/QuickStart/` | The sample that Package Manager imports. |
 | `Tests~/Unit/` | Unit tests of the core, with a scripted transport and a manual clock. Run anywhere. |
 | `Tests~/UnityProject/` | A Unity project with the EditMode and PlayMode tests of the Unity layer, against an in-process HTTP server. |
-| `Tests~/Conformance/` | The shared protocol cases, run against a real Play.Earn server. The maintainers run them before each release. |
+| `Tests~/Conformance/` | The shared protocol cases, run against a real PlayToken server. The maintainers run them before each release. |
 
 Unity ignores every folder whose name ends in `~`, so tests and samples never compile into a game.
 
@@ -40,7 +40,7 @@ Unity tests: open `Tests~/UnityProject` in Unity and use Window > General > Test
 "<path to Unity>" -batchmode -nographics -projectPath Tests~/UnityProject -runTests -testPlatform PlayMode -testResults playmode.xml
 ```
 
-Use `-testPlatform EditMode` for the EditMode tests. One PlayMode test runs against a real Play.Earn server, and only when the `PLAYEARN_API` and `PLAYEARN_KEY` environment variables are set. It is skipped otherwise. Unity 6000.6 sometimes hangs while the test framework starts PlayMode, before any test runs. If the log stops growing for two minutes, stop the Editor and run it again.
+Use `-testPlatform EditMode` for the EditMode tests. One PlayMode test runs against a real PlayToken server, and only when the `PLAYEARN_API` and `PLAYEARN_KEY` environment variables are set. It is skipped otherwise. Unity 6000.6 sometimes hangs while the test framework starts PlayMode, before any test runs. If the log stops growing for two minutes, stop the Editor and run it again.
 
 CI runs the Unity tests on several Unity versions with GameCI. In a fork they are skipped until you add the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets, as the GameCI activation guide describes.
 

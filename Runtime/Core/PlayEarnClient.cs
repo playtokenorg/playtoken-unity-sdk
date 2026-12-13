@@ -41,7 +41,7 @@ namespace PlayEarnSdk
     [Serializable]
     public sealed class PlayEarnOptions
     {
-        /// <summary>The Play.Earn API address, an absolute <c>http</c> or <c>https</c> URL. Use <c>https</c> in production builds. A trailing slash is removed.</summary>
+        /// <summary>The PlayToken API address, an absolute <c>http</c> or <c>https</c> URL. Use <c>https</c> in production builds. A trailing slash is removed.</summary>
         public string ApiUrl;
 
         /// <summary>Set to Linked for earning or Capture for recording test events. The default is Legacy for local fixtures.</summary>

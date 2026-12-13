@@ -1,6 +1,6 @@
-# Play.Earn SDK for Unity
+# PlayToken SDK for Unity
 
-This package sends the gameplay events you choose to Play.Earn. It can also read the player's rewards, give a link to the player portal and spend points, but only when your game calls those. It does nothing until you call `PlayEarn.Init`. It sends no events of its own, and it never throws into your game.
+This package sends the gameplay events you choose to PlayToken. It can also read the player's rewards, give a link to the player portal and spend points, but only when your game calls those. It does nothing until you call `PlayEarn.Init`. It sends no events of its own, and it never throws into your game.
 
 ## Install
 
@@ -13,7 +13,7 @@ The SDK needs Unity 2021.3 or later. Package Manager adds the built-in Unity Web
 3. Enter the URL below and click Add. You can also paste it into the `dependencies` of `Packages/manifest.json` as `"com.playearn.sdk": "<the URL>"`.
 
 ```text
-https://github.com/piksi-world/playearn-unity-sdk.git#v0.3.0
+https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.3.0
 ```
 
 Git must be installed and on your PATH. To update, change the tag after the `#` to a version from GitHub Releases and commit the updated `Packages/manifest.json` and `Packages/packages-lock.json`.
@@ -31,7 +31,7 @@ Git must be installed and on your PATH. To update, change the tag after the `#` 
 
 ### Try the sample
 
-1. In Package Manager, select Play.Earn SDK, open the Samples tab and click Import next to Quick start.
+1. In Package Manager, select PlayToken SDK, open the Samples tab and click Import next to Quick start.
 2. Add `PlayEarnQuickStart` to an active GameObject in a test scene. In the Inspector, enter the publishable key for your Studio Test channel and the API base URL supplied for that environment.
 3. In Studio, open Events, select Test capture and start a capture on the same channel.
 4. Press Play in Unity, enter the pairing code and choose Pair Test capture. Choose Complete level once. In Studio, confirm that `level_complete` appears in the capture with `level` and `stars` properties.
@@ -62,7 +62,7 @@ Use your game's publishable key and API URL. Call `Init` once on the main thread
 
 ### Connect a player
 
-Call `PlayEarn.BeginSignIn()` from a button your game owns. When the result's `Error` is null, display its `Code` and offer to open its `VerificationUrl` with `Application.OpenURL`. Play.Earn shows the selected account and asks the player to approve. Call `PlayEarn.CompleteSignIn()` at the returned `IntervalSeconds`. `authorization_pending` means the player has yet to approve. Stop on expiry or decline. A null result means `PlayEarn.PlayerId` is ready and `PlayEarn.Track` can queue earning events.
+Call `PlayEarn.BeginSignIn()` from a button your game owns. When the result's `Error` is null, display its `Code` and offer to open its `VerificationUrl` with `Application.OpenURL`. PlayToken shows the selected account and asks the player to approve. Call `PlayEarn.CompleteSignIn()` at the returned `IntervalSeconds`. `authorization_pending` means the player has yet to approve. Stop on expiry or decline. A null result means `PlayEarn.PlayerId` is ready and `PlayEarn.Track` can queue earning events.
 
 `PlayEarn.SignOut()` revokes the game session and clears unsent events. Sign out before connecting a different account.
 
@@ -274,7 +274,7 @@ This SDK needs no entry from your studio and ships no privacy manifest. It store
 
 - Personal info > User IDs: collected, for the guest player id.
 - App activity > App interactions, or Other actions for gameplay events: collected.
-- Not shared, when Play.Earn only processes the data for you.
+- Not shared, when PlayToken only processes the data for you.
 - Not ephemeral. Data is encrypted in transit when `ApiUrl` is `https`.
 - No device IDs, no location, no crash or performance data come from the SDK.
 - Deletion route: to be decided.

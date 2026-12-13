@@ -62,7 +62,7 @@ public class PlayEarnQuickStart : MonoBehaviour
         GUILayout.BeginArea(new Rect(safe.x / scale + 16, (Screen.height - safe.yMax) / scale + 16, width, safe.height / scale - 32f));
         var label = new GUIStyle(GUI.skin.label) { wordWrap = true };
 
-        GUILayout.Label("Play.Earn Test capture", label);
+        GUILayout.Label("PlayToken Test capture", label);
         var previousEnabled = GUI.enabled;
         GUI.enabled = previousEnabled && !busy;
         if (paired)
