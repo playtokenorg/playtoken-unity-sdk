@@ -4,6 +4,21 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+### Added
+
+- Added **Window > PlayToken**, an Editor window that connects the project to a game with a code approved in the browser, saves its Test publishable key and starts a test capture on the next Play.
+- Added `GetCatalog`, `GetItems` and `BuyItem` for server-priced purchases, plus shared-origin detection and memory-only sessions and event queues on WebGL.
+- On a shared origin, the SDK moves a session saved by an earlier version into memory and deletes it from PlayerPrefs.
+
+### Changed
+
+- `PlayTokenOptions.Mode` now defaults to `Linked`. The old default, `Legacy`, works only against a local server, so a game that left `Mode` unset failed on a hosted one. Set `Mode = PlayTokenMode.Legacy` to keep the guest flow on a local fixture.
+- Player IDs are scoped to each game. `SpendPoints` takes a catalog SKU and its exact price. Use `BuyItem` for new integrations.
+- Linked mode keeps the player signed in across restarts. The SDK saves the session to `PlayerPrefs` under `playtoken.session.linked:<your API key>` when the player signs in and whenever it is refreshed, and the next `Init` restores the player and the events saved for them with no new approval. `SignOut` and a refresh the server refuses with 401 erase the saved session. While a restored player is signed in, `BeginSignIn` returns `invalid_session_state`, so check `PlayToken.PlayerId` after `Init` before you show your sign-in button.
+- In Linked mode, `Track` with no signed-in player still returns null and queues nothing, and now logs `dropped an event because no linked player is signed in` when `Debug` is on.
+
 ## [0.4.0] - 2026-12-13
 
 ### Changed

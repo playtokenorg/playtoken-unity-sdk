@@ -134,7 +134,7 @@ namespace PlayTokenSdkTests
             }
             Assert.AreEqual(0, server.All().Count);
 
-            yield return Started(new PlayTokenOptions { ApiUrl = server.Url + "/", Debug = true });
+            yield return Started(new PlayTokenOptions { ApiUrl = server.Url + "/", Mode = PlayTokenMode.Legacy, Debug = true });
             Assert.AreEqual(1, Sdk.Hosts().Count);
             Assert.AreEqual(1, server.Count(ScriptedServer.Guest));
         }

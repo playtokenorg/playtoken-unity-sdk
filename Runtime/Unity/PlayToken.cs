@@ -15,13 +15,13 @@ namespace PlayTokenSdk
     {
         const string NotStarted = "not_started", InternalError = "internal_error";
         static PlayTokenClient client;
-        static bool enabled = true, debug;
+        static bool enabled = true, debug, warnedAboutSharedOrigin;
 
         /// <summary>The version of this SDK. It is sent in the <c>PlayToken-Client</c> header.</summary>
         public static string SdkVersion => PlayTokenClient.Version;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { client = null; enabled = true; debug = false; }
+        static void ResetStatics() { client = null; enabled = true; debug = false; warnedAboutSharedOrigin = false; }
 
         /// <summary>Starts the SDK. Call it once, on the main thread, in Play Mode or a player.</summary>
         /// <param name="apiKey">Your publishable key, such as <c>pt_pk_test_...</c>. Printable ASCII only.</param>
@@ -45,12 +45,18 @@ namespace PlayTokenSdk
                 var host = new GameObject("PlayToken");
                 UnityEngine.Object.DontDestroyOnLoad(host);
                 var runner = host.AddComponent<PlayTokenRunner>();
-                client = runner.Core = PlayTokenClient.Create(apiKey, options, runner);
+                var url = Application.platform == RuntimePlatform.WebGLPlayer ? Application.absoluteURL : null;
+                client = runner.Core = PlayTokenClient.Create(apiKey, options, runner, url);
                 if (client == null)
                 {
                     Report("Init needs a printable API key, options and an http or https ApiUrl");
                     UnityEngine.Object.Destroy(host);
                     return;
+                }
+                if (client.SharedOrigin && !warnedAboutSharedOrigin)
+                {
+                    warnedAboutSharedOrigin = true;
+                    Debug.LogWarning("[PlayToken] On this shared origin, guest progress lasts only for this page. Link a PlayToken account or email to keep it.");
                 }
                 client.Enabled = enabled;
                 Observe(client.Start());
@@ -58,7 +64,7 @@ namespace PlayTokenSdk
             catch (Exception e) { Report(e.Message); }
         }
 
-        /// <summary>The player ID, or null until a player session exists.</summary>
+        /// <summary>The player ID scoped to this game, or null until a player session exists.</summary>
         public static string PlayerId
         {
             get
@@ -67,6 +73,9 @@ namespace PlayTokenSdk
                 catch (Exception e) { Report(e.Message); return null; }
             }
         }
+
+        /// <summary>True when shared-origin mode keeps sessions and events in memory.</summary>
+        public static bool SharedOrigin => client?.SharedOrigin == true;
 
         /// <summary>The number of events held that the server has not answered yet, counting the batch being sent. 0 before <see cref="Init"/>.</summary>
         public static int Queued
@@ -126,12 +135,24 @@ namespace PlayTokenSdk
         /// <summary>Gets a one-time link that opens the player portal signed in as this player.</summary>
         public static Task<PlayTokenPortalLink> GetPortalLink() => Ask(c => c.PortalLink(), code => new PlayTokenPortalLink { Error = code });
 
-        /// <summary>Spends the player's points. Spending again with the same idempotency key never spends twice.</summary>
-        /// <param name="amount">Digits only, in base units, such as <c>"50"</c>.</param>
-        /// <param name="reason">Optional text stored with the spend, such as <c>shop.sword</c>.</param>
+        /// <summary>Buys a catalog item using its exact price. Prefer <see cref="BuyItem"/> for new integrations.</summary>
+        /// <param name="amount">The current catalog price, in base units.</param>
+        /// <param name="reason">The catalog SKU, such as <c>shop.sword</c>.</param>
         /// <param name="idempotencyKey">A key unique to this purchase, such as your order id. Must not be empty.</param>
         public static Task<PlayTokenSpend> SpendPoints(string amount, string reason, string idempotencyKey) =>
             Ask(c => c.SpendPoints(amount, reason, idempotencyKey), code => new PlayTokenSpend { Error = code });
+
+        /// <summary>Lists the available points catalog items for this game environment.</summary>
+        public static Task<PlayTokenItemList<PlayTokenCatalogItem>> GetCatalog() =>
+            Ask(c => c.Catalog(), code => new PlayTokenItemList<PlayTokenCatalogItem> { Error = code });
+
+        /// <summary>Lists the player's purchases grouped by SKU in this game environment.</summary>
+        public static Task<PlayTokenItemList<PlayTokenOwnedItem>> GetItems() =>
+            Ask(c => c.Items(), code => new PlayTokenItemList<PlayTokenOwnedItem> { Error = code });
+
+        /// <summary>Buys a catalog item at its server-set price. Reuse the idempotency key when retrying the purchase.</summary>
+        public static Task<PlayTokenPurchase> BuyItem(string itemId, string idempotencyKey) =>
+            Ask(c => c.BuyItem(itemId, idempotencyKey), code => new PlayTokenPurchase { Error = code });
 
         /// <summary>Gets a portal link and opens it with <c>Application.OpenURL</c>. Call it from the main thread.</summary>
         /// <remarks>On WebGL a popup blocker may stop it, because the link opens after a network round trip. Call <see cref="GetPortalLink"/> early and open the URL from your own click handler instead.</remarks>

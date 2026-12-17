@@ -21,12 +21,20 @@ namespace PlayTokenUnitTests
             h.Platform.Reply(Poll, Answer.Of(200, Session));
             var request = h.Run(h.Client.BeginSignIn());
             Assert.That(request.Error, Is.Null);
-            Assert.That(request.Code, Is.EqualTo("ABC0123456"));
-            Assert.That(request.IntervalSeconds, Is.EqualTo(3));
-            Assert.That(request.VerificationUrl, Is.EqualTo("https://pay.example/connect"));
-            Assert.That(request.ExpiresAt, Is.EqualTo("2026-12-12T00:00:00Z"));
             Assert.That(h.Run(h.Client.CompleteSignIn()), Is.Null);
             Assert.That(h.Client.PlayerId, Is.EqualTo("verified"));
+        }
+
+        [Test]
+        public void AnUnsetModeIsLinkedAndStartsNoGuest()
+        {
+            Assert.That(new PlayTokenOptions().Mode, Is.EqualTo(PlayTokenMode.Linked));
+            var h = Harness.Started(o => o.Mode = new PlayTokenOptions().Mode);
+            Assert.That(h.Platform.RequestsTo("/v1/sdk/players/guest"), Is.Empty);
+            Assert.That(h.Client.PlayerId, Is.Null);
+            Assert.That(h.Client.Track("before_sign_in"), Is.Null);
+            Assert.That(h.Platform.Saves, Is.Zero);
+            Connect(h);
         }
 
         [Test]
@@ -44,17 +52,17 @@ namespace PlayTokenUnitTests
             Assert.That(h.Run(h.Client.BeginSignIn()).Error, Is.EqualTo("invalid_session_state"));
             Assert.That(h.Run(h.Client.CompleteSignIn()), Is.EqualTo("invalid_session_state"));
             h.Track(1);
-            Assert.That(h.Run(h.Client.Flush()), Is.Null);
-            Assert.That(h.Events.Single().Header("Authorization"), Is.EqualTo("Bearer linked"));
-            h.Track(1);
             h.Client.Persist();
-            Assert.That(h.Platform.Store.Keys.Single(), Is.EqualTo(Harness.QueueKey + ".verified.verified"));
-            h.Platform.Reply(Out, Answer.Of(204));
-            Assert.That(h.Run(h.Client.SignOut()), Is.Null);
-            Assert.That(h.Platform.RequestsTo(Out).Single().Json["refreshToken"].ToString(), Is.EqualTo("rotate"));
+            Assert.That(h.Platform.Store.Keys, Is.EquivalentTo(new[] { Harness.LinkedSessionKey, Harness.QueueKey + ".verified.verified" }));
+            var held = h.Platform.Hold(Out);
+            var leaving = h.Client.SignOut();
             Assert.That(h.Client.PlayerId, Is.Null);
             Assert.That(h.Client.Queued, Is.Zero);
             Assert.That(h.Client.Track("signed.out"), Is.Null);
+            Assert.That(h.Run(h.Client.SignOut()), Is.EqualTo("invalid_session_state"));
+            held.Release(Answer.Of(204));
+            Assert.That(h.Run(leaving), Is.Null);
+            Assert.That(h.Platform.RequestsTo(Out).Single().Json["refreshToken"].ToString(), Is.EqualTo("rotate"));
         }
 
         [Test]
@@ -67,61 +75,27 @@ namespace PlayTokenUnitTests
             h.Client.Stop();
 
             var restored = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
-            Assert.That(restored.Client.Queued, Is.Zero);
+            Assert.That(restored.Client.Queued, Is.EqualTo(1));
+            restored.Platform.Reply(Paths.Events, Answer.Code(401, "unauthorized"));
+            restored.Platform.Reply(Paths.Refresh, Answer.Code(401, "unauthorized"));
+            restored.Run(restored.Client.Flush());
+            Assert.That(restored.Client.PlayerId, Is.Null);
+            Assert.That(restored.Platform.Store[Harness.LinkedSessionKey], Is.Empty);
             restored.Platform.Reply(Begin, Answer.Of(200, Request));
             restored.Platform.Reply(Poll, Answer.Of(200, Session.Replace("verified", "another-player")));
             Assert.That(restored.Run(restored.Client.BeginSignIn()).Error, Is.Null);
             Assert.That(restored.Run(restored.Client.CompleteSignIn()), Is.Null);
             Assert.That(restored.Client.Queued, Is.Zero);
+            restored.Platform.Reply(Out, Answer.Of(204));
+            Assert.That(restored.Run(restored.Client.SignOut()), Is.Null);
             restored.Client.Stop();
 
             var original = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            Assert.That(original.Client.PlayerId, Is.Null);
             Connect(original);
             Assert.That(original.Client.Queued, Is.EqualTo(1));
             Assert.That(original.Run(original.Client.Flush()), Is.Null);
             Assert.That(original.SentIds, Is.EqualTo(ids));
-        }
-
-        [Test]
-        public void DisablingBeforeReconnectRetiresAnEarlierLinkedQueue()
-        {
-            var prior = Linked();
-            Connect(prior);
-            var before = prior.Client.Track("before.opt_out");
-            prior.Client.Persist();
-            prior.Client.Stop();
-            var restored = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(prior.Platform.Store));
-
-            restored.Client.Enabled = false;
-            restored.Client.Enabled = true;
-            Connect(restored);
-            Assert.That(restored.Client.Queued, Is.Zero);
-            var after = restored.Client.Track("after.opt_out");
-            Assert.That(restored.Run(restored.Client.Flush()), Is.Null);
-            Assert.That(restored.SentIds, Is.EqualTo(new[] { after }));
-            Assert.That(restored.SentIds, Does.Not.Contain(before));
-        }
-
-        [Test]
-        public void EventsTrackedAfterOptOutCanSurviveAnotherRestart()
-        {
-            var h = Linked();
-            Connect(h);
-            var key = Harness.QueueKey + ".verified.verified";
-            h.Client.Track("before");
-            h.Client.Persist();
-
-            h.Client.Enabled = false;
-            Assert.That(h.Platform.Store[key], Is.Empty);
-            h.Client.Enabled = true;
-            var after = h.Client.Track("after");
-            h.Client.Persist();
-            h.Client.Stop();
-
-            var restarted = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
-            Connect(restarted);
-            Assert.That(restarted.Run(restarted.Client.Flush()), Is.Null);
-            Assert.That(restarted.SentIds, Is.EqualTo(new[] { after }));
         }
 
         [Test]
@@ -130,16 +104,19 @@ namespace PlayTokenUnitTests
             var old = Linked();
             Connect(old);
             old.Client.Track("stale");
+            old.Client.Persist();
             var newer = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(old.Platform.Store));
+            Assert.That(newer.Client.Queued, Is.EqualTo(1));
             newer.Client.Enabled = false;
             newer.Client.Enabled = true;
-            Connect(newer);
+            Assert.That(newer.Client.PlayerId, Is.EqualTo("verified"));
+            Assert.That(newer.Client.Queued, Is.Zero);
             var fresh = newer.Client.Track("current");
             newer.Client.Persist();
             old.Client.Persist();
 
             var restored = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(old.Platform.Store));
-            Connect(restored);
+            Assert.That(restored.Client.PlayerId, Is.EqualTo("verified"));
             Assert.That(restored.Run(restored.Client.Flush()), Is.Null);
             Assert.That(restored.SentIds, Is.EqualTo(new[] { fresh }));
         }
@@ -152,11 +129,14 @@ namespace PlayTokenUnitTests
             h.Client.Track("unsent");
             h.Platform.ThrowOnLoad = true;
             h.Client.Persist();
-            Assert.That(h.Platform.Store, Is.Empty);
+            Assert.That(h.Platform.Store.Keys, Is.EqualTo(new[] { Harness.LinkedSessionKey }));
             Assert.That(h.Platform.Logs, Has.Some.EqualTo("load failed: load"));
             h.Platform.ThrowOnLoad = false;
             h.Client.Persist();
-            Assert.That(h.Platform.Store[Harness.QueueKey + ".verified.verified"], Is.Not.Empty);
+            var key = Harness.QueueKey + ".verified.verified";
+            Assert.That(h.Platform.Store[key], Is.Not.Empty);
+            h.Client.Enabled = false;
+            Assert.That(h.Platform.Store[key], Is.Empty);
         }
 
         [Test]
@@ -202,7 +182,11 @@ namespace PlayTokenUnitTests
             h.Platform.Reply(Begin, Answer.Code(429, "rate_limited"), Answer.Of(200, Request));
             h.Platform.Reply(Poll, Answer.Code(409, "authorization_pending"), Answer.Of(200, "{}"));
             Assert.That(h.Run(h.Client.BeginSignIn()).Error, Is.EqualTo("rate_limited"));
-            Assert.That(h.Run(h.Client.BeginSignIn()).Error, Is.Null);
+            var request = h.Run(h.Client.BeginSignIn());
+            Assert.That(request.Code, Is.EqualTo("ABC0123456"));
+            Assert.That(request.IntervalSeconds, Is.EqualTo(3));
+            Assert.That(request.VerificationUrl, Is.EqualTo("https://pay.example/connect"));
+            Assert.That(request.ExpiresAt, Is.EqualTo("2026-12-12T00:00:00Z"));
             Assert.That(h.Run(h.Client.CompleteSignIn()), Is.EqualTo("authorization_pending"));
             Assert.That(h.Run(h.Client.CompleteSignIn()), Is.EqualTo("invalid_session_answer"));
             Connect(h);
@@ -233,14 +217,12 @@ namespace PlayTokenUnitTests
             Assert.That(h.Run(h.Client.StartTestCapture("code")), Is.EqualTo("invalid_session_state"));
             Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("invalid_session_state"));
             Assert.That(h.Platform.RequestsTo(Pair).Last().Json["code"].ToString(), Is.EqualTo("code"));
-            h.Platform.Reply(Capture, Answer.Results("accepted"), Answer.Code(401, "unauthorized"));
+            h.Platform.Reply(Capture, Answer.Code(401, "unauthorized"));
             h.Track(1);
             h.Client.Persist();
             Assert.That(h.Platform.Saves, Is.Zero);
-            Assert.That(h.Run(h.Client.Flush()), Is.Null);
-            Assert.That(h.Platform.RequestsTo(Capture).Single().Header("Authorization"), Is.EqualTo("Bearer capture"));
-            h.Track(1);
             Assert.That(h.Run(h.Client.Flush()), Is.EqualTo("unauthorized"));
+            Assert.That(h.Platform.RequestsTo(Capture).Single().Header("Authorization"), Is.EqualTo("Bearer capture"));
             Assert.That(h.Client.Track("expired"), Is.Null);
             Assert.That(h.Events, Is.Empty);
         }
@@ -293,30 +275,12 @@ namespace PlayTokenUnitTests
             h.Platform.Reply(Paths.Refresh, Answer.Code(401, "unauthorized"));
             Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("unauthorized"));
             Assert.That(h.Client.PlayerId, Is.Null);
+            Assert.That(h.Platform.Store[Harness.LinkedSessionKey], Is.Empty);
             Assert.That(h.Platform.RequestsTo(Paths.Guest), Is.Empty);
             var saved = Harness.QueueKey + ".verified.verified";
             Assert.That(h.Platform.Store[saved], Is.Not.Empty);
             Assert.That(h.Run(h.Client.SignOut()), Is.Null);
             Assert.That(h.Platform.Store[saved], Is.Empty);
-        }
-
-        [Test]
-        public void ASlowSignOutRejectsAnotherSignOutAndClearsTheLocalSessionImmediately()
-        {
-            var h = Linked();
-            Connect(h);
-            var held = h.Platform.Hold(Out);
-            var leaving = h.Client.SignOut();
-
-            Assert.That(held.Started, Is.True);
-            Assert.That(leaving.IsCompleted, Is.False);
-            Assert.That(h.Client.PlayerId, Is.Null);
-            Assert.That(h.Client.Track("after.sign_out"), Is.Null);
-            Assert.That(h.Run(h.Client.SignOut()), Is.EqualTo("invalid_session_state"));
-
-            held.Release(Answer.Of(204));
-            Assert.That(h.Run(leaving), Is.Null);
-            Assert.That(h.Platform.RequestsTo(Out), Has.Count.EqualTo(1));
         }
 
         [Test]
@@ -332,6 +296,100 @@ namespace PlayTokenUnitTests
             refresh.Release(Answer.Of(200, Session));
             Assert.That(h.Run(rewards).Error, Is.EqualTo("invalid_session_state"));
             Assert.That(h.Client.PlayerId, Is.Null);
+            Assert.That(h.Platform.Store[Harness.LinkedSessionKey], Is.Empty);
+        }
+
+        [Test]
+        public void ASignedInPlayerAndTheirSavedEventsSurviveARestartWithoutANewSignIn()
+        {
+            var h = Linked();
+            Connect(h);
+            var ids = h.Track(2);
+            h.Client.Persist();
+            h.Client.Stop();
+
+            var restarted = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            Assert.That(restarted.Client.PlayerId, Is.EqualTo("verified"));
+            Assert.That(restarted.Client.Queued, Is.EqualTo(2));
+            Assert.That(restarted.Run(restarted.Client.BeginSignIn()).Error, Is.EqualTo("invalid_session_state"));
+            ids.Add(restarted.Client.Track("after.restart"));
+            Assert.That(restarted.Run(restarted.Client.Flush()), Is.Null);
+            Assert.That(restarted.SentIds, Is.EqualTo(ids));
+            Assert.That(restarted.Events.Single().Header("Authorization"), Is.EqualTo("Bearer linked"));
+            Assert.That(restarted.Platform.Requests.Select(r => r.Path), Is.EqualTo(new[] { Paths.Events }));
+            Assert.That(h.Platform.Store.ContainsKey(Harness.SessionKey), Is.False);
+        }
+
+        [Test]
+        public void OptingOutBeforeStartKeepsThePlayerAndErasesTheQueueAnEarlierRunSaved()
+        {
+            var h = Linked();
+            Connect(h);
+            h.Track(1);
+            h.Client.Persist();
+            h.Client.Stop();
+
+            var next = new Harness(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            next.Client.Enabled = false;
+            Assert.That(next.Run(next.Client.Start()), Is.Null);
+            Assert.That(next.Client.PlayerId, Is.EqualTo("verified"));
+            Assert.That(next.Platform.Store[Harness.QueueKey + ".verified.verified"], Is.Empty);
+            next.Client.Enabled = true;
+            Assert.That(next.Client.Queued, Is.Zero);
+            Assert.That(next.Run(next.Client.Flush()), Is.Null);
+            Assert.That(next.Events, Is.Empty);
+        }
+
+        [Test]
+        public void ARefreshedLinkedSessionIsSavedForTheNextLaunch()
+        {
+            var h = Linked();
+            Connect(h);
+            Assert.That(h.Platform.Store[Harness.LinkedSessionKey], Is.EqualTo("{\"playerId\":\"verified\",\"accessToken\":\"linked\",\"refreshToken\":\"rotate\"}"));
+            h.Platform.Reply(Paths.Rewards, Answer.Code(401, "unauthorized"));
+            Assert.That(h.Run(h.Client.Rewards()).Error, Is.Null);
+            Assert.That(h.Platform.Store[Harness.LinkedSessionKey], Is.EqualTo("{\"playerId\":\"verified\",\"accessToken\":\"at-r-1\",\"refreshToken\":\"rt-r-1\"}"));
+            h.Client.Stop();
+
+            var restarted = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            Assert.That(restarted.Client.PlayerId, Is.EqualTo("verified"));
+            Assert.That(restarted.Run(restarted.Client.Rewards()).Error, Is.Null);
+            Assert.That(restarted.Platform.RequestsTo(Paths.Rewards).Single().Header("Authorization"), Is.EqualTo("Bearer at-r-1"));
+        }
+
+        [Test]
+        public void SigningOutErasesTheSavedSessionSoTheNextLaunchHasNoPlayer()
+        {
+            var h = Linked();
+            Connect(h);
+            h.Platform.Reply(Out, Answer.Of(204));
+            Assert.That(h.Run(h.Client.SignOut()), Is.Null);
+            Assert.That(h.Platform.Store[Harness.LinkedSessionKey], Is.Empty);
+            h.Client.Stop();
+
+            var restarted = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(h.Platform.Store));
+            Assert.That(restarted.Client.PlayerId, Is.Null);
+            Assert.That(restarted.Client.Track("signed.out"), Is.Null);
+            Assert.That(restarted.Platform.Requests, Is.Empty);
+        }
+
+        [Test]
+        public void TrackingWithNoLinkedPlayerIsDroppedAndAGuestSessionIsNotALinkedPlayer()
+        {
+            var legacy = Harness.Started();
+            Assert.That(legacy.Client.PlayerId, Is.EqualTo("player-1"));
+            legacy.Client.Stop();
+
+            var linked = Harness.Started(o => o.Mode = PlayTokenMode.Linked, new ScriptedPlatform(legacy.Platform.Store));
+            Assert.That(linked.Client.PlayerId, Is.Null);
+            Assert.That(linked.Client.Track("before.sign.in"), Is.Null);
+            Assert.That(linked.Client.Queued, Is.Zero);
+            Assert.That(linked.Platform.Logs, Is.EqualTo(new[] { "dropped an event because no linked player is signed in" }));
+            Assert.That(linked.Platform.Requests, Is.Empty);
+
+            var quiet = Harness.Started(o => { o.Mode = PlayTokenMode.Linked; o.Debug = false; });
+            Assert.That(quiet.Client.Track("before.sign.in"), Is.Null);
+            Assert.That(quiet.Platform.Logs, Is.Empty);
         }
 
         [Test]

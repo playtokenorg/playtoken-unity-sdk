@@ -1,0 +1,7 @@
+{
+  "name": "PlayToken.Editor",
+  "rootNamespace": "PlayTokenSdk",
+  "references": ["PlayToken.Core", "PlayToken.Unity"],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false
+}

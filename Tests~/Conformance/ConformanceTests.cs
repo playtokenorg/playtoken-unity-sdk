@@ -75,6 +75,7 @@ namespace PlayTokenConformance
 
     sealed class ConformancePlatform : IPlayTokenPlatform
     {
+        const string EventsPath = "/v1/sdk/events";
         const string InvalidAccessToken = "pt_at_invalid";
         const string InvalidRefreshToken = "pt_rt_invalid";
         static readonly HttpClient Http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
@@ -84,6 +85,8 @@ namespace PlayTokenConformance
         readonly Dictionary<string, string> store = new Dictionary<string, string>();
         readonly HashSet<string> brokenAccessTokens = new HashSet<string>();
         readonly HashSet<string> brokenRefreshTokens = new HashSet<string>();
+        readonly Dictionary<string, (string Name, object Value)> extraEventFields = new Dictionary<string, (string, object)>();
+        TaskCompletionSource trackingExtraField;
         int open;
 
         public readonly List<Fault> Faults = new List<Fault>();
@@ -111,6 +114,11 @@ namespace PlayTokenConformance
         public void Save(string key, string value)
         {
             lock (gate) store[key] = value;
+        }
+
+        public void Remove(string key)
+        {
+            lock (gate) store.Remove(key);
         }
 
         public void Log(string message) => TestContext.Progress.WriteLine("[PlayToken] " + message);
@@ -141,9 +149,31 @@ namespace PlayTokenConformance
             lock (gate) Faults.Add(fault);
         }
 
+        public void TrackWithExtraField(PlayTokenClient sdk, string name, IDictionary<string, object> properties, Dictionary<string, object> field)
+        {
+            var tracked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (gate) trackingExtraField = tracked;
+            try
+            {
+                var id = sdk.Track(name, properties);
+                if (id != null) lock (gate) extraEventFields[id] = ((string)field["name"], field["value"]);
+            }
+            finally
+            {
+                lock (gate) trackingExtraField = null;
+                tracked.SetResult();
+            }
+        }
+
         public async Task<PlayTokenResponse> Send(string method, string url, Dictionary<string, string> headers, string body)
         {
             var uri = new Uri(url);
+            if (uri.AbsolutePath == EventsPath)
+            {
+                Task tracked;
+                lock (gate) tracked = trackingExtraField?.Task;
+                if (tracked != null) await tracked;
+            }
             var sentHeaders = new Dictionary<string, string>(headers);
             var sentBody = body;
             lock (gate)
@@ -170,6 +200,17 @@ namespace PlayTokenConformance
             Fault fault;
             lock (gate)
             {
+                if (rec.Path == EventsPath && extraEventFields.Count > 0 && rec.Body?["events"] is List<object> events)
+                {
+                    var rewritten = false;
+                    foreach (var trackedEvent in events.Cast<Dictionary<string, object>>())
+                    {
+                        if (!extraEventFields.TryGetValue((string)trackedEvent["id"], out var field)) continue;
+                        trackedEvent[field.Name] = field.Value;
+                        rewritten = true;
+                    }
+                    if (rewritten) sentBody = Json.Write(rec.Body);
+                }
                 open++;
                 rec.Overlapping = open;
                 rec.StartedAt = clock.Elapsed.TotalMilliseconds;
@@ -309,8 +350,9 @@ namespace PlayTokenConformance
                     }
                     if ((string)c["name"] == "envelope" && (string)step["do"] == "track") Assert.That(run.Sdk.Queued, Is.GreaterThan(0), "Queued after track");
                     if ((string)c["name"] == "envelope" && (string)step["do"] == "flush") Assert.That(run.Sdk.Queued, Is.EqualTo(0), "Queued after a successful flush");
+                    if ((string)step["do"] == "start") mark = 0;
                     var window = run.Platform.Since(mark);
-                    var stats = run.Sdk?.Stats ?? new PlayTokenStats();
+                    var stats = run.Stats();
                     if ((string)step["do"] == "flush")
                     {
                         if (expect.TryGetValue("flushResults", out var flushResults)) CheckStats(statsAtMark, stats, flushResults);
@@ -332,6 +374,11 @@ namespace PlayTokenConformance
                     if (expect.TryGetValue("playerChanged", out var changed))
                     {
                         Assert.That(run.PlayerId() != playerBefore, Is.EqualTo((bool)changed), "player changed");
+                    }
+                    if (expect.TryGetValue("playerDiffersFrom", out var label))
+                    {
+                        Assert.That(run.Sdk.PlayerId, Is.Not.Null.And.Not.Empty);
+                        Assert.That(run.Sdk.PlayerId, Is.Not.EqualTo(run.RememberedPlayers[(string)label]));
                     }
                 }
             }
@@ -461,7 +508,21 @@ namespace PlayTokenConformance
             public PlayTokenClient Sdk;
             string apiKey = "";
             PlayTokenOptions options;
+            PlayTokenStats retired = new PlayTokenStats();
             string fixtureId, fixtureKey, signInCode;
+            public readonly Dictionary<string, string> RememberedPlayers = new Dictionary<string, string>();
+
+            public PlayTokenStats Stats()
+            {
+                var current = Sdk?.Stats ?? new PlayTokenStats();
+                return new PlayTokenStats
+                {
+                    Accepted = retired.Accepted + current.Accepted,
+                    Duplicate = retired.Duplicate + current.Duplicate,
+                    Rejected = retired.Rejected + current.Rejected,
+                    Retry = retired.Retry + current.Retry,
+                };
+            }
 
             static async Task<Dictionary<string, object>> FixtureCall(string path, object body)
             {
@@ -508,8 +569,9 @@ namespace PlayTokenConformance
                     case "start":
                     {
                         Sdk?.Stop();
+                        retired = new PlayTokenStats();
                         apiKey = await Key(step.TryGetValue("key", out var k) ? (string)k : "token");
-                        options = new PlayTokenOptions { ApiUrl = Api, RetryBaseMs = 50 };
+                        options = new PlayTokenOptions { ApiUrl = Api, Mode = PlayTokenMode.Legacy, RetryBaseMs = 50 };
                         var clientVersion = PlayTokenClient.Version;
                         if (step.TryGetValue("options", out var opts))
                         {
@@ -535,6 +597,7 @@ namespace PlayTokenConformance
                     case "restartOffline":
                         Sdk.Persist();
                         Sdk.Stop();
+                        retired = Stats();
                         Sdk = PlayTokenClient.Create(apiKey, options, Platform);
                         RequireSuccess(await Sdk.Start());
                         return null;
@@ -567,7 +630,13 @@ namespace PlayTokenConformance
                         var props = step.TryGetValue("properties", out var p) ? (Dictionary<string, object>)p : null;
                         if (step.TryGetValue("padBytes", out var pad)) props = new Dictionary<string, object>(props ?? new Dictionary<string, object>()) { ["pad"] = new string('x', Convert.ToInt32(pad)) };
                         if (step.TryGetValue("unwritableProperty", out var bad) && (bool)bad) props = new Dictionary<string, object>(props ?? new Dictionary<string, object>()) { ["bad"] = new Unwritable() };
-                        for (var i = 0; i < count; i++) Sdk.Track((string)step["name"], props);
+                        var name = (string)step["name"];
+                        var extraField = (Dictionary<string, object>)step.GetValueOrDefault("extraField");
+                        for (var i = 0; i < count; i++)
+                        {
+                            if (extraField == null) Sdk.Track(name, props);
+                            else Platform.TrackWithExtraField(Sdk, name, props, extraField);
+                        }
                         return null;
                     }
                     case "setEnabled":
@@ -596,6 +665,16 @@ namespace PlayTokenConformance
                     }
                     case "spendPoints":
                         return Succeeded(await Sdk.SpendPoints((string)step["amount"], (string)step["reason"], (string)step["idempotencyKey"]), r => r.Error);
+                    case "catalog":
+                        return Succeeded(await Sdk.Catalog(), r => r.Error).Items.ToDictionary(item => item.Sku, item => (object)item.Price);
+                    case "items":
+                        return Succeeded(await Sdk.Items(), r => r.Error).Items.ToDictionary(item => item.Sku, item => (object)item.Count);
+                    case "buyItem":
+                        return Succeeded(await Sdk.BuyItem((string)step["itemId"], (string)step["idempotencyKey"]), r => r.Error);
+                    case "rememberPlayer":
+                        Assert.That(Sdk.PlayerId, Is.Not.Null.And.Not.Empty);
+                        RememberedPlayers[(string)step["label"]] = Sdk.PlayerId;
+                        return null;
                     case "portalLink":
                         return Succeeded(await Sdk.PortalLink(), r => r.Error);
                     case "breakAccessToken":

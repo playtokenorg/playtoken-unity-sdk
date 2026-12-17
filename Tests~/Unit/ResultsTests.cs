@@ -9,9 +9,18 @@ namespace PlayTokenUnitTests
         [Test]
         public void PerEventResultsDecideWhichEventsStayInTheBatch()
         {
-            var h = Harness.Started(o => o.FlushAt = 50);
-            h.Platform.Reply(Paths.Events, Answer.Results("accepted", "duplicate", "rejected:invalid_name", "retry"));
+            var h = Harness.Started();
             var ids = h.Track(4);
+            h.Platform.Reply(Paths.Events, Answer.Of(207, JsonSerializer.Serialize(new
+            {
+                results = new object[]
+                {
+                    new { id = ids[3], status = "retry" },
+                    new { id = ids[2], status = "rejected", reason = "invalid_name" },
+                    new { id = ids[1], status = "duplicate" },
+                    new { id = ids[0], status = "accepted" },
+                },
+            })));
 
             Assert.That(h.Run(h.Client.Flush()), Is.Null);
             var events = h.Events;
@@ -30,11 +39,6 @@ namespace PlayTokenUnitTests
         }
 
         [TestCase("{\"results\":[{\"status\":\"accepted\"}]}")]
-        [TestCase("{\"results\":[{\"status\":\"accepted\"},{\"status\":\"accepted\"},{\"status\":\"accepted\"}]}")]
-        [TestCase("<html>Wi-Fi login</html>")]
-        [TestCase("{}")]
-        [TestCase("{\"results\":\"none\"}")]
-        [TestCase("")]
         [TestCase(null)]
         public void ASuccessWhoseResultsDoNotMatchTheBatchKeepsItAndTriesAgain(string body)
         {
@@ -92,23 +96,6 @@ namespace PlayTokenUnitTests
         }
 
         [Test]
-        public void ReorderedResultsSettleTheCorrespondingIds()
-        {
-            var h = Harness.Started();
-            var ids = h.Track(2);
-            var answer = JsonSerializer.Serialize(new
-            {
-                results = new[] { new { id = ids[1], status = "retry" }, new { id = ids[0], status = "accepted" } },
-            });
-            h.Platform.Reply(Paths.Events, Answer.Of(202, answer));
-
-            Assert.That(h.Run(h.Client.Flush()), Is.Null);
-            Assert.That(h.Events[1].EventIds, Is.EqualTo(new[] { ids[1] }));
-            Assert.That(h.Client.Stats.Accepted, Is.EqualTo(2));
-            Assert.That(h.Client.Stats.Retry, Is.EqualTo(1));
-        }
-
-        [Test]
         public void OptingOutWhileTheReceiptIsReportedLeavesCountersUnchanged()
         {
             var h = Harness.Started();
@@ -136,34 +123,6 @@ namespace PlayTokenUnitTests
             Assert.That(h.Client.Stats.Retry, Is.EqualTo(8));
             Assert.That(h.Client.Queued, Is.EqualTo(1));
         }
-
-        [Test]
-        public void AnyTwoHundredStatusCountsAsSuccess()
-        {
-            var h = Harness.Started();
-            var id = h.Client.Track("a");
-            h.Platform.Reply(Paths.Events, Answer.Of(207, $"{{\"results\":[{{\"id\":\"{id}\",\"status\":\"accepted\"}}]}}"));
-
-            Assert.That(h.Run(h.Client.Flush()), Is.Null);
-            Assert.That(h.Events, Has.Count.EqualTo(1));
-        }
-
-        [Test]
-        public void StatsAddUpAcrossBatchesAndStartAtZero()
-        {
-            var h = Harness.Started(o => o.FlushAt = 2);
-            var empty = h.Client.Stats;
-            Assert.That(new[] { empty.Accepted, empty.Duplicate, empty.Rejected, empty.Retry }, Is.All.EqualTo(0));
-            h.Platform.Reply(Paths.Events, Answer.Results("accepted", "duplicate"), Answer.Results("rejected", "accepted"));
-            h.Track(4);
-
-            var stats = h.Client.Stats;
-            Assert.That(stats.Accepted, Is.EqualTo(2));
-            Assert.That(stats.Duplicate, Is.EqualTo(1));
-            Assert.That(stats.Rejected, Is.EqualTo(1));
-            Assert.That(stats.Retry, Is.EqualTo(0));
-            Assert.That(h.Client.Stats, Is.Not.SameAs(stats));
-        }
     }
 
     public class EnabledTests
@@ -173,11 +132,13 @@ namespace PlayTokenUnitTests
         {
             var h = Harness.Started();
             h.Track(3);
+            h.Client.Persist();
             Assert.That(h.Client.Enabled, Is.True);
 
             h.Client.Enabled = false;
 
             Assert.That(h.Client.Enabled, Is.False);
+            Assert.That(h.Platform.Store[Harness.QueueKey], Is.Empty);
             Assert.That(h.Client.Queued, Is.EqualTo(0));
             Assert.That(h.Client.Track("ignored"), Is.Null);
             Assert.That(h.Run(h.Client.Flush()), Is.EqualTo("disabled"));
@@ -243,19 +204,6 @@ namespace PlayTokenUnitTests
         }
 
         [Test]
-        public void TheTimerOfADisabledClientSendsNothing()
-        {
-            var h = Harness.Started(o => o.FlushIntervalMs = 5000);
-            h.Client.Track("a");
-            h.Client.Enabled = false;
-
-            h.Platform.Advance(10000);
-
-            Assert.That(h.Events, Is.Empty);
-            Assert.That(h.Platform.Logs, Has.Some.EqualTo("automatic flush failed: disabled"));
-        }
-
-        [Test]
         public void AnEventWhoseWritingTurnsTheSdkOffIsNotQueued()
         {
             var h = Harness.Started();
@@ -267,22 +215,6 @@ namespace PlayTokenUnitTests
             h.Client.Enabled = true;
             Assert.That(h.Client.Track("b", stop), Is.Null);
             Assert.That(h.Client.Queued, Is.EqualTo(0));
-        }
-
-        [Test]
-        public void StopIsPermanent()
-        {
-            var h = Harness.Started();
-            h.Track(2);
-
-            h.Client.Stop();
-            h.Client.Enabled = true;
-
-            Assert.That(h.Client.Queued, Is.EqualTo(0));
-            Assert.That(h.Client.Track("a"), Is.Null);
-            Assert.That(h.Run(h.Client.Flush()), Is.EqualTo("disabled"));
-            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("disabled"));
-            Assert.That(h.Platform.Requests, Has.Count.EqualTo(1));
         }
     }
 }

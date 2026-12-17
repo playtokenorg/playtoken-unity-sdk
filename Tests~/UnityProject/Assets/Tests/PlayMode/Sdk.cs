@@ -87,7 +87,7 @@ namespace PlayTokenSdkTests
         }
 
         protected PlayTokenOptions Options(int flushAt = 20, int flushIntervalMs = 60000, int retryBaseMs = 1) =>
-            new PlayTokenOptions { ApiUrl = server.Url, FlushAt = flushAt, FlushIntervalMs = flushIntervalMs, RetryBaseMs = retryBaseMs, Debug = true };
+            new PlayTokenOptions { ApiUrl = server.Url, Mode = PlayTokenMode.Legacy, FlushAt = flushAt, FlushIntervalMs = flushIntervalMs, RetryBaseMs = retryBaseMs, Debug = true };
 
         protected IEnumerator Started(PlayTokenOptions options = null, string playerId = "player-1")
         {

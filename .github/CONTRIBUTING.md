@@ -42,7 +42,7 @@ Unity tests: open `Tests~/UnityProject` in Unity and use Window > General > Test
 
 Use `-testPlatform EditMode` for the EditMode tests. One PlayMode test runs against a real PlayToken server, and only when the `PLAYTOKEN_API` and `PLAYTOKEN_KEY` environment variables are set. It is skipped otherwise. Unity 6000.6 sometimes hangs while the test framework starts PlayMode, before any test runs. If the log stops growing for two minutes, stop the Editor and run it again.
 
-CI runs the Unity tests on several Unity versions with GameCI. In a fork they are skipped until you add the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets, as the GameCI activation guide describes.
+CI runs on pushes to `main`. It runs the Unity tests on several Unity versions with GameCI, and skips them until the repository has the `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` secrets, as the GameCI activation guide describes.
 
 ## Code rules
 

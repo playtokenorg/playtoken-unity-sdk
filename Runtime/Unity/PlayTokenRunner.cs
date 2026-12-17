@@ -123,6 +123,12 @@ namespace PlayTokenSdk
             catch (Exception e) { PlayToken.Report(e.Message); }
         }
 
+        public void Remove(string key)
+        {
+            try { PlayerPrefs.DeleteKey(key); PlayerPrefs.Save(); }
+            catch (Exception e) { PlayToken.Report(e.Message); }
+        }
+
         public void Log(string message) => PlayToken.Report(message);
 
         static void Complete(UnityWebRequest request, TaskCompletionSource<PlayTokenResponse> source)

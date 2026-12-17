@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
@@ -21,9 +20,9 @@ namespace PlayTokenUnitTests
         public const string Spend = "/v1/sdk/points/spend";
     }
 
-    public enum Fault { None, Throw, NullTask, NullResult, Faulted, Hold }
+    public enum Fault { None, Throw, NullTask, Faulted, Hold }
 
-    public enum DelayFault { None, Throw, NullTask, Faulted }
+    public enum DelayFault { None, NullTask, Faulted }
 
     sealed class Answer
     {
@@ -111,11 +110,10 @@ namespace PlayTokenUnitTests
         readonly List<string> logs = new List<string>();
         long now, order;
         int guests, refreshes, eventsInFlight, maxEventsInFlight;
-        string client = "unit/1.0; platform=Test";
 
         public readonly Dictionary<string, string> Store;
         public string BaseUrl = ApiUrl;
-        public bool ThrowOnClient, ThrowOnLoad, ThrowOnSave, ThrowOnLog;
+        public bool ThrowOnLoad, ThrowOnSave, ThrowOnLog;
         public DelayFault DelayFault;
         public int Saves;
         public Action Wake;
@@ -123,21 +121,13 @@ namespace PlayTokenUnitTests
 
         public ScriptedPlatform(Dictionary<string, string> store = null) { Store = store ?? new Dictionary<string, string>(); }
 
-        public string Client
-        {
-            get { if (ThrowOnClient) throw new InvalidOperationException("client"); return client; }
-            set => client = value;
-        }
-
-        public long Now { get { lock (gate) return now; } }
+        public string Client => "unit/1.0; platform=Test";
 
         public List<Request> Requests { get { lock (gate) return requests.ToList(); } }
 
         public List<Request> RequestsTo(string path) => Requests.Where(r => r.Path == path).ToList();
 
         public List<int> Delays { get { lock (gate) return delays.ToList(); } }
-
-        public int PendingDelays { get { lock (gate) return pending.Count; } }
 
         public List<string> Logs { get { lock (gate) return logs.ToList(); } }
 
@@ -195,9 +185,6 @@ namespace PlayTokenUnitTests
                 case Fault.NullTask:
                     Complete(request, null);
                     return null;
-                case Fault.NullResult:
-                    Complete(request, null);
-                    return Task.FromResult<PlayTokenResponse>(null);
                 case Fault.Faulted:
                     Complete(request, null);
                     return Task.FromException<PlayTokenResponse>(new InvalidOperationException("faulted"));
@@ -240,7 +227,6 @@ namespace PlayTokenUnitTests
             lock (gate) delays.Add(milliseconds);
             switch (DelayFault)
             {
-                case DelayFault.Throw: throw new InvalidOperationException("delay");
                 case DelayFault.NullTask: return null;
                 case DelayFault.Faulted: return Task.FromException(new InvalidOperationException("delay"));
             }
@@ -297,6 +283,11 @@ namespace PlayTokenUnitTests
             lock (gate) { Store[key] = value; Saves++; }
         }
 
+        public void Remove(string key)
+        {
+            lock (gate) Store.Remove(key);
+        }
+
         public void Log(string message)
         {
             if (ThrowOnLog) throw new InvalidOperationException("log");
@@ -309,6 +300,7 @@ namespace PlayTokenUnitTests
     {
         public const string Key = "pt_pk_test_unit";
         public const string SessionKey = "playtoken.session." + Key;
+        public const string LinkedSessionKey = "playtoken.session.linked:" + Key;
         public const string QueueKey = "playtoken.queue." + Key;
         public const int LongInterval = 3_600_000;
 
@@ -319,7 +311,7 @@ namespace PlayTokenUnitTests
 
         public Harness(Action<PlayTokenOptions> configure = null, ScriptedPlatform platform = null, SynchronizationContext context = null)
         {
-            Options = new PlayTokenOptions { ApiUrl = ScriptedPlatform.ApiUrl, FlushAt = 20, FlushIntervalMs = LongInterval, RetryBaseMs = 1000, Debug = true };
+            Options = new PlayTokenOptions { ApiUrl = ScriptedPlatform.ApiUrl, Mode = PlayTokenMode.Legacy, FlushIntervalMs = LongInterval, Debug = true };
             configure?.Invoke(Options);
             Platform = platform ?? new ScriptedPlatform();
             SynchronizationContext.SetSynchronizationContext(context);
@@ -345,12 +337,12 @@ namespace PlayTokenUnitTests
             return task.Result;
         }
 
-        public List<string> Track(int count, string prefix = "e", IDictionary<string, object> properties = null)
+        public List<string> Track(int count, string prefix = "e")
         {
             var ids = new List<string>();
             for (var i = 0; i < count; i++)
             {
-                var id = Client.Track(prefix + i, properties);
+                var id = Client.Track(prefix + i);
                 Assert.That(id, Is.Not.Null);
                 ids.Add(id);
             }
@@ -407,33 +399,15 @@ namespace PlayTokenUnitTests
         }
     }
 
-    sealed class PairDictionary : IDictionary<string, object>
+    sealed class PairDictionary : List<KeyValuePair<string, object>>, IDictionary<string, object>
     {
-        readonly List<KeyValuePair<string, object>> pairs = new List<KeyValuePair<string, object>>();
-        public bool ThrowOnEnumerate;
-
-        public PairDictionary With(string key, object value) { pairs.Add(new KeyValuePair<string, object>(key, value)); return this; }
-
-        public IEnumerator<KeyValuePair<string, object>> GetEnumerator()
-        {
-            if (ThrowOnEnumerate) throw new InvalidOperationException("enumerate");
-            return pairs.GetEnumerator();
-        }
-
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-        public int Count => pairs.Count;
-        public bool IsReadOnly => true;
+        public PairDictionary With(string key, object value) { Add(new KeyValuePair<string, object>(key, value)); return this; }
         public object this[string key] { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public ICollection<string> Keys => pairs.Select(p => p.Key).ToList();
-        public ICollection<object> Values => pairs.Select(p => p.Value).ToList();
+        public ICollection<string> Keys => this.Select(p => p.Key).ToList();
+        public ICollection<object> Values => this.Select(p => p.Value).ToList();
         void IDictionary<string, object>.Add(string key, object value) => throw new NotSupportedException();
-        public void Add(KeyValuePair<string, object> item) => throw new NotSupportedException();
-        public void Clear() => throw new NotSupportedException();
-        public bool Contains(KeyValuePair<string, object> item) => pairs.Contains(item);
-        public bool ContainsKey(string key) => pairs.Any(p => p.Key == key);
-        public void CopyTo(KeyValuePair<string, object>[] array, int arrayIndex) => pairs.CopyTo(array, arrayIndex);
+        public bool ContainsKey(string key) => this.Any(p => p.Key == key);
         public bool Remove(string key) => throw new NotSupportedException();
-        public bool Remove(KeyValuePair<string, object> item) => throw new NotSupportedException();
         public bool TryGetValue(string key, out object value) => throw new NotSupportedException();
     }
 

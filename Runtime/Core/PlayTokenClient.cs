@@ -44,8 +44,8 @@ namespace PlayTokenSdk
         /// <summary>The PlayToken API address, an absolute <c>http</c> or <c>https</c> URL. Use <c>https</c> in production builds. A trailing slash is removed.</summary>
         public string ApiUrl;
 
-        /// <summary>Set to Linked for earning or Capture for recording test events. The default is Legacy for local fixtures.</summary>
-        public PlayTokenMode Mode;
+        /// <summary>Linked, the default, for earning. Capture records test events. Legacy is the guest flow, available only on a local server.</summary>
+        public PlayTokenMode Mode = PlayTokenMode.Linked;
 
         /// <summary>The number of queued events that starts a send, and the largest batch. Limited to 1 to 50. Default 20.</summary>
         public int FlushAt = 20;
@@ -58,6 +58,9 @@ namespace PlayTokenSdk
 
         /// <summary>When true, the SDK writes what it does to the Unity console with the prefix <c>[PlayToken]</c>. It never logs keys, tokens or request bodies.</summary>
         public bool Debug;
+
+        /// <summary>True keeps sessions and events in memory, false enables normal storage, and null detects shared WebGL hosts.</summary>
+        public bool? SharedOrigin;
     }
 
     /// <summary>The player's rewards, from <c>PlayToken.GetRewards</c>.</summary>
@@ -124,6 +127,54 @@ namespace PlayTokenSdk
         public bool Duplicate { get; internal set; }
     }
 
+    /// <summary>An item in this game's current points catalog.</summary>
+    public sealed class PlayTokenCatalogItem
+    {
+        /// <summary>The SKU to pass to BuyItem.</summary>
+        public string Sku { get; internal set; }
+        /// <summary>The display name.</summary>
+        public string Name { get; internal set; }
+        /// <summary>The price in base units.</summary>
+        public string Price { get; internal set; }
+    }
+
+    /// <summary>The player's purchases grouped by SKU.</summary>
+    public sealed class PlayTokenOwnedItem
+    {
+        /// <summary>The purchased item's SKU.</summary>
+        public string Sku { get; internal set; }
+        /// <summary>The number purchased.</summary>
+        public long Count { get; internal set; }
+    }
+
+    /// <summary>The result of a catalog or owned-items request.</summary>
+    public sealed class PlayTokenItemList<T>
+    {
+        /// <summary>Null on success, otherwise an error code.</summary>
+        public string Error { get; internal set; }
+        /// <summary>The items returned by the server.</summary>
+        public IReadOnlyList<T> Items { get; internal set; }
+    }
+
+    /// <summary>The result of buying a points catalog item.</summary>
+    public sealed class PlayTokenPurchase
+    {
+        /// <summary>Null on success, otherwise an error code.</summary>
+        public string Error { get; internal set; }
+        /// <summary>The current balance in base units.</summary>
+        public string Balance { get; internal set; }
+        /// <summary>The ledger debit identifier.</summary>
+        public long DebitId { get; internal set; }
+        /// <summary>The purchase identifier.</summary>
+        public string PurchaseId { get; internal set; }
+        /// <summary>The SKU of the purchased item.</summary>
+        public string ItemId { get; internal set; }
+        /// <summary>The price paid in base units.</summary>
+        public string Price { get; internal set; }
+        /// <summary>True if this purchase was already recorded.</summary>
+        public bool Duplicate { get; internal set; }
+    }
+
     /// <summary>Counts of what the server did with this run's events, from <c>PlayToken.Stats</c>.</summary>
     public sealed class PlayTokenStats
     {
@@ -147,6 +198,7 @@ namespace PlayTokenSdk
         Task Delay(int milliseconds);
         string Load(string key);
         void Save(string key, string value);
+        void Remove(string key);
         void Log(string message);
     }
 
@@ -158,20 +210,21 @@ namespace PlayTokenSdk
 
     internal sealed class PlayTokenClient
     {
-        internal const string Version = "0.4.0";
+        internal const string Version = "0.5.0";
         const int MaxQueue = 1000, MaxBatch = 50, MaxNameLength = 100, MaxPropertiesBytes = 8192, AttemptsPerFlush = 8, MaxWaitMs = 60000, MaxSavedChars = 262144;
+        static readonly string[] SharedOriginHosts = { "itch.zone", "hwcdn.net", "itch.io", "ungrounded.net", "newgrounds.com", "gamejolt.net", "gamejolt.com" };
         static readonly Task<string> Done = Task.FromResult<string>(null);
 
         readonly object gate = new object();
         readonly Queue<string> queue = new Queue<string>();
         StringBuilder eventText = new StringBuilder();
         readonly Random random = new Random();
-        readonly string apiKey, apiUrl, storageKey, queuePrefix, queueGenerationKey;
+        readonly string apiKey, apiUrl, storageKey, guestStorageKey, linkedStorageKey, queuePrefix, queueGenerationKey;
         string queueKey, queueGeneration;
         readonly int flushAt, flushIntervalMs, retryBaseMs;
         readonly bool debug;
         readonly PlayTokenMode mode;
-        bool changing;
+        bool changing, migratedSharedStorage;
         int sessionGeneration;
         string pollToken;
         readonly IPlayTokenPlatform platform;
@@ -185,12 +238,15 @@ namespace PlayTokenSdk
         Batch pending;
         Task<string> flushing, sessionWork;
 
-        PlayTokenClient(string apiKey, PlayTokenOptions options, IPlayTokenPlatform platform)
+        PlayTokenClient(string apiKey, PlayTokenOptions options, IPlayTokenPlatform platform, string browserUrl)
         {
+            SharedOrigin = options.SharedOrigin ?? IsSharedOrigin(browserUrl);
             this.apiKey = apiKey;
             this.platform = platform;
             apiUrl = options.ApiUrl.TrimEnd('/');
-            storageKey = "playtoken.session." + apiKey;
+            guestStorageKey = "playtoken.session." + apiKey;
+            linkedStorageKey = "playtoken.session.linked:" + apiKey;
+            storageKey = options.Mode == PlayTokenMode.Linked ? linkedStorageKey : guestStorageKey;
             queuePrefix = "playtoken.queue." + apiKey;
             queueGenerationKey = queuePrefix + ".consent";
             queueKey = queuePrefix;
@@ -205,12 +261,23 @@ namespace PlayTokenSdk
             retireLinkedCallback = _ => RetireLinkedQueue();
         }
 
-        public static PlayTokenClient Create(string apiKey, PlayTokenOptions options, IPlayTokenPlatform platform)
+        public static PlayTokenClient Create(string apiKey, PlayTokenOptions options, IPlayTokenPlatform platform, string browserUrl = null)
         {
             if (string.IsNullOrEmpty(apiKey) || options == null || platform == null) return null;
             foreach (var c in apiKey) if (c < '!' || c > '~') return null;
             if (!Uri.TryCreate(options.ApiUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps) return null;
-            return new PlayTokenClient(apiKey, options, platform);
+            return new PlayTokenClient(apiKey, options, platform, browserUrl);
+        }
+
+        internal bool SharedOrigin { get; }
+
+        internal static bool IsSharedOrigin(string browserUrl)
+        {
+            if (!Uri.TryCreate(browserUrl, UriKind.Absolute, out var url)) return false;
+            var host = url.Host.TrimEnd('.');
+            foreach (var suffix in SharedOriginHosts)
+                if (host.Equals(suffix, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         public bool Enabled
@@ -231,6 +298,12 @@ namespace PlayTokenSdk
 
         public Task<string> Start() => OnPlatform(() =>
         {
+            if (SharedOrigin)
+            {
+                MigrateSharedStorage();
+                return mode == PlayTokenMode.Legacy ? EnsureSession() : Done;
+            }
+            if (mode == PlayTokenMode.Linked) ResumeLinkedSession();
             if (mode != PlayTokenMode.Legacy) return Done;
             Restore();
             return EnsureSession();
@@ -270,8 +343,7 @@ namespace PlayTokenSdk
                 pollToken = null;
                 var code = Adopt(ReadSession(root, null));
                 if (code != null) return code;
-                lock (gate) queueKey = queuePrefix + ".verified." + session.PlayerId;
-                Restore();
+                UseVerifiedQueue();
                 return null;
             }
             finally { EndChange(); }
@@ -284,6 +356,7 @@ namespace PlayTokenSdk
             {
                 Session previous;
                 lock (gate) { previous = session; session = null; pollToken = null; sessionGeneration++; DropQueued(); saved = false; }
+                Store(storageKey, "");
                 if (queueKey != queuePrefix) WriteSaved(queueKey, queueGeneration, null);
                 if (previous == null) return null;
                 var answer = await Request("POST", "/v1/sdk/sign-out", NewId(), 1, null, null, Json.Object("refreshToken", previous.RefreshToken));
@@ -357,6 +430,7 @@ namespace PlayTokenSdk
 
         public void Persist()
         {
+            if (SharedOrigin) return;
             var events = new List<string>();
             string key, generation;
             lock (gate)
@@ -391,10 +465,30 @@ namespace PlayTokenSdk
             return Ask("POST", "/v1/sdk/points/spend", Json.Object("amount", amount, "reason", reason ?? "", "idempotencyKey", idempotencyKey), ReadSpend);
         }
 
+        internal Task<PlayTokenItemList<PlayTokenCatalogItem>> Catalog() =>
+            Ask("GET", "/v1/sdk/points/items", null, (code, root) => ReadItems(code, root, item => new PlayTokenCatalogItem
+            {
+                Sku = Json.Text(item, "sku"), Name = Json.Text(item, "name"), Price = Json.Text(item, "price"),
+            }));
+
+        internal Task<PlayTokenItemList<PlayTokenOwnedItem>> Items() =>
+            Ask("GET", "/v1/sdk/players/me/items", null, (code, root) => ReadItems(code, root, item =>
+            {
+                long.TryParse(Json.Text(item, "count"), NumberStyles.None, CultureInfo.InvariantCulture, out var count);
+                return new PlayTokenOwnedItem { Sku = Json.Text(item, "sku"), Count = count };
+            }));
+
+        internal Task<PlayTokenPurchase> BuyItem(string itemId, string idempotencyKey)
+        {
+            if (string.IsNullOrEmpty(itemId) || string.IsNullOrEmpty(idempotencyKey)) return Task.FromResult(new PlayTokenPurchase { Error = "invalid_input" });
+            return Ask("POST", "/v1/sdk/points/purchases", Json.Object("itemId", itemId, "idempotencyKey", idempotencyKey), ReadPurchase);
+        }
+
         public string Track(string name, IDictionary<string, object> properties = null)
         {
             if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength) { Log("ignored an event with an empty or too long name"); return null; }
             if (!Active) return null;
+            if (SignedOut) { Log("dropped an event because no linked player is signed in"); return null; }
             var text = Interlocked.Exchange(ref eventText, null) ?? new StringBuilder();
             string json, id = null;
             var propertiesBytes = 0;
@@ -419,14 +513,59 @@ namespace PlayTokenSdk
         }
 
         bool Active { get { lock (gate) return enabled && !stopped; } }
+        bool SignedOut { get { lock (gate) return mode == PlayTokenMode.Linked && session == null; } }
         bool Stopped { get { lock (gate) return stopped; } }
         bool Owns(Batch batch) { lock (gate) return pending == batch && enabled && !stopped; }
         bool Replaced(string token) { lock (gate) return session != null && session.AccessToken != token; }
         void Release(Batch batch) { lock (gate) if (pending == batch) pending = null; }
         void DropQueued() { queue.Clear(); pending = null; }
 
+        void ResumeLinkedSession()
+        {
+            var restored = LoadSession();
+            if (restored == null) return;
+            lock (gate) session = restored;
+            UseVerifiedQueue();
+        }
+
+        void UseVerifiedQueue()
+        {
+            lock (gate) queueKey = VerifiedQueueKey(session.PlayerId);
+            Restore();
+        }
+
+        string VerifiedQueueKey(string playerId) => queuePrefix + ".verified." + playerId;
+
+        void MigrateSharedStorage()
+        {
+            if (migratedSharedStorage) return;
+            migratedSharedStorage = true;
+            var guest = ReadSession(Json.Parse(LoadAndRemove(guestStorageKey)), null);
+            var linked = ReadSession(Json.Parse(LoadAndRemove(linkedStorageKey)), null);
+            var guestQueue = LoadAndRemove(queuePrefix);
+            var generation = LoadAndRemove(queueGenerationKey);
+            var linkedQueue = linked?.PlayerId == null ? null : LoadAndRemove(VerifiedQueueKey(linked.PlayerId));
+            if (mode == PlayTokenMode.Capture) return;
+            lock (gate) session = mode == PlayTokenMode.Legacy ? guest : linked;
+            if (mode == PlayTokenMode.Legacy) RestoreQueue(guestQueue, null);
+            else RestoreQueue(linkedQueue, generation);
+        }
+
+        string LoadAndRemove(string key)
+        {
+            string stored = null;
+            try
+            {
+                stored = platform.Load(key);
+                if (stored != null) platform.Remove(key);
+            }
+            catch (Exception e) { Log("could not move stored data into memory: " + e.Message); }
+            return stored;
+        }
+
         void Restore()
         {
+            if (SharedOrigin) return;
             string stored, generation;
             try
             {
@@ -434,6 +573,11 @@ namespace PlayTokenSdk
                 generation = mode == PlayTokenMode.Linked ? platform.Load(queueGenerationKey) : null;
             }
             catch (Exception e) { Log("load failed: " + e.Message); return; }
+            RestoreQueue(stored, generation);
+        }
+
+        void RestoreQueue(string stored, string generation)
+        {
             if (generation == null && queueGeneration != null) return;
             queueGeneration = generation;
             if (string.IsNullOrEmpty(stored)) return;
@@ -491,6 +635,7 @@ namespace PlayTokenSdk
 
         void WriteSaved(string key, string generation, List<string> events)
         {
+            if (SharedOrigin) return;
             try
             {
                 if (mode == PlayTokenMode.Linked && generation != platform.Load(queueGenerationKey)) return;
@@ -504,6 +649,7 @@ namespace PlayTokenSdk
 
         void Store(string key, string value)
         {
+            if (SharedOrigin) return;
             try { platform.Save(key, value); }
             catch (Exception e) { Log("save failed: " + e.Message); }
         }
@@ -578,6 +724,27 @@ namespace PlayTokenSdk
         {
             code = Missing(code, root, "balance");
             return code != null ? new PlayTokenSpend { Error = code } : new PlayTokenSpend { Balance = Json.Text(root, "balance"), Duplicate = Json.Text(root, "duplicate") == "true" };
+        }
+
+        static PlayTokenItemList<T> ReadItems<T>(string code, object root, Func<object, T> read)
+        {
+            if (code != null) return new PlayTokenItemList<T> { Error = code };
+            if (!(root is List<object> items)) return new PlayTokenItemList<T> { Error = "invalid_answer" };
+            var result = new List<T>(items.Count);
+            foreach (var item in items) result.Add(read(item));
+            return new PlayTokenItemList<T> { Items = result };
+        }
+
+        static PlayTokenPurchase ReadPurchase(string code, object root)
+        {
+            code = Missing(code, root, "purchaseId");
+            if (code != null) return new PlayTokenPurchase { Error = code };
+            long.TryParse(Json.Text(root, "debitId"), NumberStyles.None, CultureInfo.InvariantCulture, out var debitId);
+            return new PlayTokenPurchase
+            {
+                Balance = Json.Text(root, "balance"), DebitId = debitId, PurchaseId = Json.Text(root, "purchaseId"),
+                ItemId = Json.Text(root, "itemId"), Price = Json.Text(root, "price"), Duplicate = Json.Text(root, "duplicate") == "true",
+            };
         }
 
         static string Missing(string code, object root, string required) => code ?? (Json.Text(root, required) == null ? "invalid_answer" : null);
@@ -787,12 +954,18 @@ namespace PlayTokenSdk
             return code;
         }
 
-        async Task<string> LoadOrCreateSession()
+        Session LoadSession()
         {
+            if (SharedOrigin) return null;
             string stored = null;
             try { stored = platform.Load(storageKey); }
             catch (Exception e) { Log("load failed: " + e.Message); }
-            var restored = ReadSession(Json.Parse(stored), null);
+            return ReadSession(Json.Parse(stored), null);
+        }
+
+        async Task<string> LoadOrCreateSession()
+        {
+            var restored = LoadSession();
             if (restored == null) return await Authenticate(null);
             lock (gate) session = restored;
             return null;
@@ -835,7 +1008,7 @@ namespace PlayTokenSdk
             {
                 if (mode == PlayTokenMode.Linked)
                 {
-                    if (session == current) { Persist(); session = null; sessionGeneration++; DropQueued(); saved = false; }
+                    if (session == current) { Persist(); session = null; sessionGeneration++; DropQueued(); saved = false; Store(storageKey, ""); }
                     return code;
                 }
                 session = null;
@@ -847,7 +1020,7 @@ namespace PlayTokenSdk
         {
             if (fresh == null) return "invalid_session_answer";
             lock (gate) session = fresh;
-            if (mode == PlayTokenMode.Legacy) Store(storageKey, Json.Object("playerId", fresh.PlayerId, "accessToken", fresh.AccessToken, "refreshToken", fresh.RefreshToken));
+            Store(storageKey, Json.Object("playerId", fresh.PlayerId, "accessToken", fresh.AccessToken, "refreshToken", fresh.RefreshToken));
             return null;
         }
 

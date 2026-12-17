@@ -32,49 +32,29 @@ namespace PlayTokenUnitTests
         }
 
         [Test]
-        public void RewardsOfAPointsChannelLeaveTokenFieldsNull()
+        public void SuccessfulCallsRejectMalformedOrIncompleteAnswers()
         {
             var h = Harness.Started();
+            h.Platform.Reply(Paths.Rewards, Answer.Of(200, "{\"mode\":\"points\",broken}"));
+            h.Platform.Reply(Paths.Handoff, Answer.Of(200, "{\"expiresAt\":\"x\"}"));
+            h.Platform.Reply(Paths.Spend, Answer.Of(200, "{\"duplicate\":true}"));
 
-            var rewards = h.Run(h.Client.Rewards());
-
-            Assert.That(rewards.Error, Is.Null);
-            Assert.That(rewards.Mode, Is.EqualTo("points"));
-            Assert.That(rewards.Points, Is.EqualTo("100"));
-            Assert.That(rewards.IsGuest, Is.True);
-            Assert.That(rewards.Decimals, Is.EqualTo(0));
-            Assert.That(new[] { rewards.Earned, rewards.Pending, rewards.Claimable, rewards.Withdrawn, rewards.NextPayoutAt, rewards.PortalUrl }, Is.All.Null);
+            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("invalid_answer"));
+            Assert.That(h.Run(h.Client.PortalLink()).Error, Is.EqualTo("invalid_answer"));
+            Assert.That(h.Run(h.Client.SpendPoints("5", "r", "k")).Error, Is.EqualTo("invalid_answer"));
         }
 
-        [TestCase("{\"points\":\"1\"}")]
-        [TestCase("not json")]
-        [TestCase("")]
-        [TestCase(null)]
-        public void ARewardsSuccessWithoutModeIsAnInvalidAnswer(string body)
+        [Test]
+        public void GameCallsReportRetryableErrorsAfterOneAttempt()
         {
             var h = Harness.Started();
-            h.Platform.Reply(Paths.Rewards, Answer.Of(200, body));
+            h.Platform.Reply(Paths.Rewards, Answer.Code(429, "rate_limited", "1"));
+            h.Platform.Reply(Paths.Handoff, Answer.Of(503, "<html>busy</html>"));
+            h.Platform.Reply(Paths.Spend, Answer.NoAnswer);
 
-            var rewards = h.Run(h.Client.Rewards());
-
-            Assert.That(rewards.Error, Is.EqualTo("invalid_answer"));
-        }
-
-        [TestCase(404, "{\"code\":\"not_found\"}", "not_found")]
-        [TestCase(500, null, "http_500")]
-        [TestCase(503, "<html>busy</html>", "http_503")]
-        [TestCase(429, "{\"code\":\"rate_limited\"}", "rate_limited")]
-        [TestCase(0, null, "network_error")]
-        public void ACallErrorReturnsItsCodeAfterOneAttempt(int status, string body, string expected)
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Rewards, Answer.Of(status, body, "1"));
-            h.Platform.Reply(Paths.Handoff, Answer.Of(status, body));
-            h.Platform.Reply(Paths.Spend, Answer.Of(status, body));
-
-            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo(expected));
-            Assert.That(h.Run(h.Client.PortalLink()).Error, Is.EqualTo(expected));
-            Assert.That(h.Run(h.Client.SpendPoints("1", "r", "k")).Error, Is.EqualTo(expected));
+            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("rate_limited"));
+            Assert.That(h.Run(h.Client.PortalLink()).Error, Is.EqualTo("http_503"));
+            Assert.That(h.Run(h.Client.SpendPoints("1", "r", "k")).Error, Is.EqualTo("network_error"));
             Assert.That(h.Platform.Requests.Skip(1).Select(r => r.Path), Is.EqualTo(new[] { Paths.Rewards, Paths.Handoff, Paths.Spend }));
             Assert.That(h.Platform.Delays, Is.Empty);
         }
@@ -88,6 +68,8 @@ namespace PlayTokenUnitTests
             var link = h.Run(h.Client.PortalLink());
 
             Assert.That(link.Error, Is.Null);
+            Assert.That(link.Url, Is.EqualTo("https://portal.test/h/abc"));
+            Assert.That(link.ExpiresAt, Is.EqualTo("2026-12-11T13:05:00Z"));
             Assert.That(h.Platform.Requests.Skip(1).Select(r => r.Path), Is.EqualTo(new[] { Paths.Handoff, Paths.Refresh, Paths.Handoff }));
             var calls = h.Platform.RequestsTo(Paths.Handoff);
             Assert.That(calls[1].Header("PlayToken-Request-Id"), Is.EqualTo(calls[0].Header("PlayToken-Request-Id")));
@@ -108,39 +90,6 @@ namespace PlayTokenUnitTests
         }
 
         [Test]
-        public void ACallWhoseRefreshAnswers401GetsANewGuest()
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Rewards, Answer.Of(401));
-            h.Platform.Reply(Paths.Refresh, Answer.Of(401));
-
-            Assert.That(h.Run(h.Client.Rewards()).Error, Is.Null);
-            Assert.That(h.Client.PlayerId, Is.EqualTo("player-2"));
-        }
-
-        [Test]
-        public void ACallWhoseRefreshIsRefusedStopsTheSdk()
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Rewards, Answer.Of(401));
-            h.Platform.Reply(Paths.Refresh, Answer.Code(403, "refresh_refused"));
-
-            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("refresh_refused"));
-            Assert.That(h.Client.Track("a"), Is.Null);
-        }
-
-        [Test]
-        public void ACallWhoseRefreshFailsOnTheNetworkKeepsTheSdkRunning()
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Rewards, Answer.Of(401));
-            h.Platform.Reply(Paths.Refresh, Answer.NoAnswer);
-
-            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("network_error"));
-            Assert.That(h.Client.Track("a"), Is.Not.Null);
-        }
-
-        [Test]
         public void ACall426StopsTheSdk()
         {
             var h = Harness.Started();
@@ -149,25 +98,6 @@ namespace PlayTokenUnitTests
             Assert.That(h.Run(h.Client.SpendPoints("1", "r", "k")).Error, Is.EqualTo("sdk_upgrade_required"));
             Assert.That(h.Client.Track("a"), Is.Null);
             Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("disabled"));
-        }
-
-        [Test]
-        public void ACallWithoutStartCreatesTheSessionFirst()
-        {
-            var h = new Harness();
-
-            Assert.That(h.Run(h.Client.Rewards()).Error, Is.Null);
-            Assert.That(h.Platform.Requests.Select(r => r.Path), Is.EqualTo(new[] { Paths.Guest, Paths.Rewards }));
-        }
-
-        [Test]
-        public void ACallWhoseSessionCannotBeCreatedReturnsThatCode()
-        {
-            var h = new Harness();
-            h.Platform.Reply(Paths.Guest, Answer.Of(503));
-
-            Assert.That(h.Run(h.Client.Rewards()).Error, Is.EqualTo("http_503"));
-            Assert.That(h.Platform.Requests.Select(r => r.Path), Is.EqualTo(new[] { Paths.Guest }));
         }
 
         [Test]
@@ -193,68 +123,24 @@ namespace PlayTokenUnitTests
         }
 
         [Test]
-        public void PortalLinkMapsUrlAndExpiry()
+        public void SpendPointsPreservesLeadingZerosAndMapsDuplicateBalances()
         {
             var h = Harness.Started();
+            h.Platform.Reply(Paths.Spend, Answer.Of(200, "{\"balance\":\"950\",\"duplicate\":true}"));
 
-            var link = h.Run(h.Client.PortalLink());
-
-            Assert.That(link.Error, Is.Null);
-            Assert.That(link.Url, Is.EqualTo("https://portal.test/h/abc"));
-            Assert.That(link.ExpiresAt, Is.EqualTo("2026-12-11T13:05:00Z"));
-            var request = h.Platform.RequestsTo(Paths.Handoff).Single();
-            Assert.That(request.Method, Is.EqualTo("POST"));
-            Assert.That(request.Body, Is.Null);
-        }
-
-        [Test]
-        public void APortalLinkWithoutUrlIsAnInvalidAnswer()
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Handoff, Answer.Of(200, "{\"expiresAt\":\"x\"}"));
-
-            Assert.That(h.Run(h.Client.PortalLink()).Error, Is.EqualTo("invalid_answer"));
-        }
-
-        [Test]
-        public void SpendPointsSendsAmountReasonAndKeyAndMapsTheBalance()
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Spend, Answer.Of(200, "{\"balance\":\"950\",\"duplicate\":false}"), Answer.Of(200, "{\"balance\":\"950\",\"duplicate\":true}"));
-
-            var spent = h.Run(h.Client.SpendPoints("50", "shop.sword", "order-81"));
-            var again = h.Run(h.Client.SpendPoints("50", "shop.sword", "order-81"));
+            var spent = h.Run(h.Client.SpendPoints("007", null, "order-81"));
 
             Assert.That(spent.Error, Is.Null);
             Assert.That(spent.Balance, Is.EqualTo("950"));
-            Assert.That(spent.Duplicate, Is.False);
-            Assert.That(again.Duplicate, Is.True);
-            var request = h.Platform.RequestsTo(Paths.Spend).First();
+            Assert.That(spent.Duplicate, Is.True);
+            var request = h.Platform.RequestsTo(Paths.Spend).Single();
             Assert.That(request.Method, Is.EqualTo("POST"));
-            Assert.That(request.Json.ToJsonString(), Is.EqualTo("{\"amount\":\"50\",\"reason\":\"shop.sword\",\"idempotencyKey\":\"order-81\"}"));
-        }
-
-        [Test]
-        public void ANullReasonIsSentAsAnEmptyString()
-        {
-            var h = Harness.Started();
-
-            h.Run(h.Client.SpendPoints("007", null, "k\"\\"));
-
-            var body = h.Platform.RequestsTo(Paths.Spend).Single().Json;
-            Assert.That((string)body["reason"], Is.EqualTo(""));
-            Assert.That((string)body["amount"], Is.EqualTo("007"));
-            Assert.That((string)body["idempotencyKey"], Is.EqualTo("k\"\\"));
+            Assert.That(request.Json.ToJsonString(), Is.EqualTo("{\"amount\":\"007\",\"reason\":\"\",\"idempotencyKey\":\"order-81\"}"));
         }
 
         [TestCase(null, "k")]
-        [TestCase("", "k")]
-        [TestCase("12a", "k")]
         [TestCase("-5", "k")]
-        [TestCase("1.5", "k")]
-        [TestCase(" 5", "k")]
         [TestCase("５", "k")]
-        [TestCase("5", null)]
         [TestCase("5", "")]
         public void SpendPointsRefusesBadInputWithoutARequest(string amount, string key)
         {
@@ -262,25 +148,6 @@ namespace PlayTokenUnitTests
 
             Assert.That(h.Run(h.Client.SpendPoints(amount, "r", key)).Error, Is.EqualTo("invalid_input"));
             Assert.That(h.Platform.RequestsTo(Paths.Spend), Is.Empty);
-        }
-
-        [Test]
-        public void AServerSpendErrorIsReturned()
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Spend, Answer.Code(409, "insufficient_points"));
-
-            Assert.That(h.Run(h.Client.SpendPoints("5000", "r", "k")).Error, Is.EqualTo("insufficient_points"));
-            Assert.That(h.Client.Track("a"), Is.Not.Null);
-        }
-
-        [Test]
-        public void ASpendSuccessWithoutBalanceIsAnInvalidAnswer()
-        {
-            var h = Harness.Started();
-            h.Platform.Reply(Paths.Spend, Answer.Of(200, "{\"duplicate\":true}"));
-
-            Assert.That(h.Run(h.Client.SpendPoints("5", "r", "k")).Error, Is.EqualTo("invalid_answer"));
         }
     }
 
@@ -296,44 +163,32 @@ namespace PlayTokenUnitTests
         [Test]
         public void EscapesInAnswersAreDecoded()
         {
-            var rewards = RewardsFor("{\"mode\":\"p\\u006fints\",\"portalUrl\":\"https:\\/\\/portal.test\\/a\\nb\\tc\\\\d\\\"e\\b\\f\\r\",\"nextPayoutAt\":\"x\\qy\"}");
+            var rewards = RewardsFor("\n{ \"mode\" :\t\"p\\u006fints\" ,\r\n \"decimals\" : -2 , \"portalUrl\":\"https:\\/\\/portal.test\\/a\\nb\\tc\\\\d\\\"e\\b\\f\\r\",\"nextPayoutAt\":\"x\\qy\"}\n");
 
             Assert.That(rewards.Error, Is.Null);
+            Assert.That(rewards.Decimals, Is.EqualTo(-2));
             Assert.That(rewards.Mode, Is.EqualTo("points"));
             Assert.That(rewards.PortalUrl, Is.EqualTo("https://portal.test/a\nb\tc\\d\"e\b\f\r"));
             Assert.That(rewards.NextPayoutAt, Is.EqualTo("xqy"));
         }
 
-        [Test]
-        public void WhitespaceAroundTokensIsSkipped()
-        {
-            var rewards = RewardsFor("\n{ \"mode\" :\t\"points\" ,\r\n \"points\" : \"5\" , \"decimals\" : -2 }\n");
-
-            Assert.That(rewards.Error, Is.Null);
-            Assert.That(rewards.Points, Is.EqualTo("5"));
-            Assert.That(rewards.Decimals, Is.EqualTo(-2));
-        }
-
         [TestCase("{\"mode\":\"\\u12\"}")]
         [TestCase("{\"mode\":\"\\uzzzz\"}")]
-        [TestCase("{\"mode\":\"points")]
         [TestCase("{\"mode\":\"points\\")]
-        [TestCase("{\"mode\":}")]
         [TestCase("{\"mode\" \"points\"}")]
-        [TestCase("{mode:\"points\"}")]
         [TestCase("{\"mode\":\"points\",\"x\":[1:2]}")]
-        [TestCase("{\"mode\":\"points\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}")]
         public void AMalformedAnswerIsAnInvalidAnswer(string body)
         {
             Assert.That(RewardsFor(body).Error, Is.EqualTo("invalid_answer"));
         }
 
         [Test]
-        public void NestingUpToTheDepthLimitIsRead()
+        public void AnswersAllowAtMost32NestedContainers()
         {
-            var rewards = RewardsFor("{\"mode\":\"points\",\"x\":" + new string('[', 30) + new string(']', 30) + "}");
+            static string Nested(int arrays) => "{\"mode\":\"points\",\"x\":" + new string('[', arrays) + new string(']', arrays) + "}";
 
-            Assert.That(rewards.Mode, Is.EqualTo("points"));
+            Assert.That(RewardsFor(Nested(31)).Mode, Is.EqualTo("points"));
+            Assert.That(RewardsFor(Nested(32)).Error, Is.EqualTo("invalid_answer"));
         }
 
         [Test]

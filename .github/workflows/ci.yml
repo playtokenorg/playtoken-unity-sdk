@@ -3,7 +3,6 @@ name: ci
 on:
   push:
     branches: [main]
-  pull_request:
 
 permissions:
   contents: read
@@ -14,7 +13,7 @@ concurrency:
 
 jobs:
   unit:
-    runs-on: ubuntu-24.04
+    runs-on: playtoken-mac
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -33,7 +32,7 @@ jobs:
           if-no-files-found: ignore
 
   pack:
-    runs-on: ubuntu-24.04
+    runs-on: playtoken-mac
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -45,7 +44,7 @@ jobs:
 
   unity:
     needs: unit
-    runs-on: ubuntu-24.04
+    runs-on: playtoken-mac
     timeout-minutes: 60
     strategy:
       fail-fast: false

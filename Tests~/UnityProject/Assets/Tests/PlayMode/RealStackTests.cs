@@ -33,7 +33,7 @@ namespace PlayTokenSdkTests
         {
             if (string.IsNullOrEmpty(api) || string.IsNullOrEmpty(key)) Assert.Ignore("set PLAYTOKEN_API and PLAYTOKEN_KEY to run against the real stack");
 
-            PlayToken.Init(key, new PlayTokenOptions { ApiUrl = api, Debug = true });
+            PlayToken.Init(key, new PlayTokenOptions { ApiUrl = api, Mode = PlayTokenMode.Legacy, Debug = true });
             yield return Sdk.Until(() => PlayToken.PlayerId != null, 20f);
             Assert.IsNotNull(PlayToken.PlayerId, "no guest player from " + api);
             var acceptedBefore = PlayToken.Stats.Accepted;

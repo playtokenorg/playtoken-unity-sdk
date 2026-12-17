@@ -7,7 +7,7 @@ import sys
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SHIPPED = ["package.json", "README.md", "CHANGELOG.md", "LICENSE.md", "Runtime", "Samples~"]
+SHIPPED = ["package.json", "README.md", "CHANGELOG.md", "LICENSE.md", "Editor", "Runtime", "Samples~"]
 FIXED_TIME = 1767225600
 
 

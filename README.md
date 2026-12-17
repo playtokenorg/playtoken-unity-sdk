@@ -13,7 +13,7 @@ The SDK needs Unity 2021.3 or later. Package Manager adds the built-in Unity Web
 3. Enter the URL below and click Add. You can also paste it into the `dependencies` of `Packages/manifest.json` as `"com.playtoken.sdk": "<the URL>"`.
 
 ```text
-https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.4.0
+https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.5.0
 ```
 
 Git must be installed and on your PATH. To update, change the tag after the `#` to a version from GitHub Releases and commit the updated `Packages/manifest.json` and `Packages/packages-lock.json`.
@@ -58,19 +58,27 @@ public class PlayTokenSetup : MonoBehaviour
 }
 ```
 
-Use your game's publishable key and API URL. Call `Init` once on the main thread. The default mode uses the local legacy guest fixture. Set `Mode` explicitly for earning or test capture.
+Use your game's publishable key and API URL. Call `Init` once on the main thread. `Mode` defaults to `PlayTokenMode.Linked`, for earning. Set `PlayTokenMode.Capture` for test capture. `PlayTokenMode.Legacy` is the guest flow, which only a local server accepts.
 
 ### Connect a player
 
 Call `PlayToken.BeginSignIn()` from a button your game owns. When the result's `Error` is null, display its `Code` and offer to open its `VerificationUrl` with `Application.OpenURL`. PlayToken shows the selected account and asks the player to approve. Call `PlayToken.CompleteSignIn()` at the returned `IntervalSeconds`. `authorization_pending` means the player has yet to approve. Stop on expiry or decline. A null result means `PlayToken.PlayerId` is ready and `PlayToken.Track` can queue earning events.
 
-`PlayToken.SignOut()` revokes the game session and clears unsent events. Sign out before connecting a different account.
+With persistent storage, the player stays signed in across restarts. After `Init`, show your sign-in button only when `PlayToken.PlayerId` is null. While a player is signed in, `BeginSignIn` returns `invalid_session_state`.
+
+`PlayToken.SignOut()` revokes the game session, erases the saved session and clears unsent events, including the events saved for that player. Sign out before connecting a different account.
+
+### Connect from the Editor
+
+Open **Window > PlayToken** and click **Connect PlayToken**. The window shows a code and opens your browser. Sign in, check that the browser shows the same code, pick or create the game and click **Approve**. The window then saves the game's Test publishable key in `Assets/PlayToken/Resources/PlayTokenSettings.json` and a one-use capture code in `Library/PlayToken/test-capture`, which never ships in a build. Press Play: the Editor starts a test capture on its own, sends `session_start` and routes your `Track` calls to it, and the window shows **Connected** when the first event arrives. The capture code is used once. The `PLAYTOKEN_API_URL` environment variable changes the API address the window uses.
 
 ### Capture test events
 
 Start a capture in Studio for the build's channel. Initialize with `Mode = PlayTokenMode.Capture` and call `PlayToken.StartTestCapture(code)`. A null result means the SDK is ready to record test events using the usual `Track` and `Flush` methods. `StopTestCapture()` cancels a pending pairing and clears the local capture session. Stopping the run in Studio also revokes it at the API.
 
-Linked and capture credentials stay in memory. Reconnect the player or pair a new capture when the game restarts. Linked mode saves queued events to `PlayerPrefs` on pause, focus loss, and quit, and restores them only after the same player signs in again. Capture queues stay in memory.
+With persistent storage, Linked mode saves the player's session to `PlayerPrefs` when the player signs in and each time the SDK refreshes it. The next `Init` restores that player with no new approval, together with the events saved for them, which go out with the next send. Linked mode saves queued events on pause, focus loss and quit. `SignOut` and a session refresh that the server refuses with 401 erase the saved session. While no player is signed in, `Track` returns null and queues nothing, and with `Debug` on it logs `dropped an event because no linked player is signed in`.
+
+Capture credentials and capture queues stay in memory. Pair a new capture when the game restarts.
 
 ### Reading rewards and spending points
 
@@ -80,7 +88,7 @@ async void BuySword()
     var rewards = await PlayToken.GetRewards();
     if (rewards.Error != null) return;
     Debug.Log("Points: " + rewards.Points);
-    var spent = await PlayToken.SpendPoints("50", "shop.sword", "order-81");
+    var spent = await PlayToken.BuyItem("shop.sword", "order-81");
     if (spent.Error == null) Debug.Log("Balance: " + spent.Balance);
     else Debug.Log("Spend failed: " + spent.Error);
 }
@@ -90,15 +98,19 @@ async void BuySword()
 
 | Call | What it does |
 |---|---|
-| `PlayToken.Init(apiKey, options)` | Starts the SDK. It needs a publishable key made of printable ASCII characters with no spaces, and an `options` object with a valid `ApiUrl`. If either is missing or invalid, the call does nothing. In legacy fixture mode, Init restores or creates the guest. |
+| `PlayToken.Init(apiKey, options)` | Starts the SDK. It needs a publishable key made of printable ASCII characters with no spaces, and an `options` object with a valid `ApiUrl`. If either is missing or invalid, the call does nothing. In legacy fixture mode, Init restores or creates the guest. In Linked mode, Init restores the player saved by an earlier run, if there is one. |
 | `PlayToken.Track(name, properties)` | Queues one event. `properties` is optional. Returns the event id, or null when the event was not queued. |
 | `PlayToken.SetEnabled(bool)` | Turns sending on or off. The default is on. |
 | `PlayToken.Flush()` | Starts sending the queued events now. If a flush is already running, it does not start a new one: it waits for that one, including its waits between retries, which can last up to 60 seconds each. Returns a `Task<string>`. The result is null only when everything queued was sent. If a request of this flush made the SDK stop, the result is that request's code, for example `sdk_upgrade_required`. If sending was off, or the SDK stopped for any other reason, before or during the flush, the result is `disabled`. That covers `SetEnabled(false)`, a stop caused by another call and the runner being destroyed. Otherwise it is an error code. You can ignore it. |
 | `PlayToken.GetRewards()` | Returns a `Task<PlayTokenRewards>`. |
 | `PlayToken.GetPortalLink()` | Returns a `Task<PlayTokenPortalLink>`, the player portal URL, or a one-time handoff link in legacy fixture mode. |
 | `PlayToken.OpenPortal()` | Gets a portal link and opens it with `Application.OpenURL`. Returns nothing. |
-| `PlayToken.SpendPoints(amount, reason, idempotencyKey)` | Returns a `Task<PlayTokenSpend>`. `amount` is a string of digits only, in base units. `idempotencyKey` must not be empty. `reason` is optional, and null is sent as an empty string. |
-| `PlayToken.PlayerId` | The player ID, or null until a player session exists. |
+| `PlayToken.GetCatalog()` | Lists the current catalog in the result's `Items` property. Each item has `Sku`, `Name` and `Price`. |
+| `PlayToken.GetItems()` | Lists owned items in the result's `Items` property, grouped by `Sku` with a `Count`. |
+| `PlayToken.BuyItem(itemId, idempotencyKey)` | Buys the catalog SKU for its current price. Reuse the same key on retry. |
+| `PlayToken.SpendPoints(amount, reason, idempotencyKey)` | Deprecated in favor of `BuyItem`. Provide the catalog SKU as `reason` and its exact price as `amount`, a whole-number string in base units. |
+| `PlayToken.SharedOrigin` | True when the SDK keeps sessions and events in memory for a shared host. |
+| `PlayToken.PlayerId` | The player ID scoped to this game, or null until a player session exists. |
 | `PlayToken.Queued` | An int: the number of events held in memory that the server has not yet answered, counting the queue and the batch being sent. 0 before `Init`. |
 | `PlayToken.Stats` | A `PlayTokenStats` count of what the server did with your events. All zero before `Init`. |
 | `PlayToken.SdkVersion` | The SDK version. Put it in bug reports. |
@@ -109,6 +121,7 @@ Result types (read-only properties):
 
 - `PlayTokenRewards`: `Error`, `Mode` ("points" or "token"), `Points`, `Earned`, `Pending`, `Claimable`, `Withdrawn`, `NextPayoutAt`, `PortalUrl`, `IsGuest` and `Decimals`. Amounts are strings holding whole numbers in base units. A field the server did not send stays null.
 - `PlayTokenPortalLink`: `Error`, `Url` and `ExpiresAt`.
+- `PlayTokenPurchase` has `Error`, `Balance`, `DebitId`, `PurchaseId`, `ItemId`, `Price` and `Duplicate`.
 - `PlayTokenSpend`: `Error`, `Balance` and `Duplicate`. `Duplicate` is true when the idempotency key was used before.
 - `PlayTokenStats`: `Accepted`, `Duplicate`, `Rejected` and `Retry`. Each counts events by the result the server gave. `Retry` counts every time the server asked for an event to be sent again.
 
@@ -127,6 +140,8 @@ Every result has an `Error` field. It is null on success. Check it before you us
 - `internal_error`: something unexpected failed inside the SDK. The message is logged when `Debug` is on.
 - The server's own codes, such as `insufficient_points`.
 
+Catalog and purchase calls can return `unknown_item` for a missing SKU, `price_mismatch` for a legacy amount that differs from the catalog price, `item_limit_reached` for a purchase limit, `item_unavailable` for an item outside its availability, `insufficient_points` for a low balance, and `idempotency_key_used` when a key already belongs to a different spend.
+
 `Flush` can also return `retry`, which means the server asked for events to be sent again.
 
 Rules for `Track`:
@@ -143,6 +158,7 @@ Rules for `Track`:
 | `FlushAt` | 20 | Queued events that start a send. Values are limited to 1 to 50. Also the largest batch. |
 | `FlushIntervalMs` | 5000 | How long the SDK waits after an event is queued before it sends what is queued. A later Track does not restart the wait. Minimum 0. |
 | `RetryBaseMs` | 1000 | Base wait between retries. Minimum 1. |
+| `SharedOrigin` | null | Detects shared WebGL hosts. True forces memory storage and false enables normal storage. |
 | `Debug` | false | Writes SDK messages to the Unity console. |
 
 `PlayTokenOptions` is serializable, so you can declare `[SerializeField] PlayTokenOptions options;` in a MonoBehaviour and fill it in the Inspector, as the sample does.
@@ -164,13 +180,15 @@ Three more requests exist. They are sent only when your game calls them, with th
 
 - `GET /v1/sdk/players/me/rewards`, from `GetRewards`.
 - `POST /v1/sdk/players/handoff`, from `GetPortalLink` and `OpenPortal`.
+- `GET /v1/sdk/points/items` and `GET /v1/sdk/players/me/items`, from `GetCatalog` and `GetItems`.
+- `POST /v1/sdk/points/purchases`, from `BuyItem`, with `itemId` and `idempotencyKey`.
 - `POST /v1/sdk/points/spend`, from `SpendPoints`, with `amount`, `reason` and `idempotencyKey` in the body.
 
 Every request carries these headers:
 
 | Header | Value |
 |---|---|
-| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.4.0; platform=WindowsPlayer` |
+| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.5.0; platform=WindowsPlayer` |
 | `PlayToken-Request-Id` | A random ID, the same on every retry of one batch |
 | `PlayToken-Attempt` | 1 on the first try, then 2, 3 and so on |
 | `PlayToken-Sent-At` | The device time of this attempt, in UTC |
@@ -183,17 +201,23 @@ Credentials:
 - Event requests send `Authorization: Bearer <access token>`.
 - Refreshing a session sends the refresh token in the request body.
 
-The server answers the guest request with a guest player id and an access token and refresh token. The SDK keeps them for later requests.
+The server answers the guest request, or in Linked mode the approved sign-in, with a player id and an access token and refresh token. The SDK keeps them for later requests.
 
 ### Data stored on the device
 
-The SDK writes one `PlayerPrefs` entry, under the key `playtoken.session.<your API key>`. Its value is JSON with `playerId`, `accessToken` and `refreshToken`. PlayerPrefs is not encrypted. After storing the session, the SDK calls `PlayerPrefs.Save`, so that a rotated refresh token survives a crash. This also writes any of your game's own PlayerPrefs changes that are not saved yet.
+On a shared WebGL origin, another game can read persisted browser storage and use any session tokens it finds. The SDK detects `itch.zone`, `hwcdn.net`, `itch.io`, `ungrounded.net`, `newgrounds.com`, `gamejolt.net`, `gamejolt.com` and their subdomains using `Application.absoluteURL`. It keeps the session and queue in memory and warns once when shared-origin mode is active. Set `PlayTokenOptions.SharedOrigin` to `true` to force memory storage, `false` to use normal storage, or leave it null for detection. Prompt guests to link a PlayToken account or email before they build up a balance.
+
+On a shared origin, the SDK moves a session saved by an earlier version into memory and deletes it from PlayerPrefs.
+
+With persistent storage, the SDK writes the session to one `PlayerPrefs` entry, under the key `playtoken.session.<your API key>`. In Linked mode the key is `playtoken.session.linked:<your API key>`, so a game that switches modes never reads a legacy guest session as a signed-in player. Its value is JSON with `playerId`, `accessToken` and `refreshToken`. PlayerPrefs is not encrypted. After storing the session, the SDK calls `PlayerPrefs.Save`, so that a rotated refresh token survives a crash. This also writes any of your game's own PlayerPrefs changes that are not saved yet. In Linked mode, `SignOut` and a refresh the server refuses with 401 empty the entry.
 
 When the app is paused, loses focus or quits, and events are still queued, the SDK writes them to a second entry, `playtoken.queue.<your API key>`, and calls `PlayerPrefs.Save`. Its value is a JSON array of the queued events, exactly as they would be sent. If the array would be longer than 262,144 characters, only the newest events that fit are saved. The next `Init` queues them again ahead of new events and empties the entry once they are sent. `SetEnabled(false)` empties it too.
 
+In Linked mode the saved queue belongs to one player, under `playtoken.queue.<your API key>.verified.<player id>`. A further entry, `playtoken.queue.<your API key>.consent`, holds a random value that `SetEnabled(false)` replaces. Once it exists, each saved queue is a JSON object that holds that value and the array, and the SDK discards a saved queue whose value does not match, so a queue saved before an opt-out is never sent.
+
 Nothing else is written to disk.
 
-To start a fresh guest player, for example in tests, delete the PlayerPrefs key `playtoken.session.<your API key>` before `Init`.
+To start a fresh guest player, for example in tests, delete the PlayerPrefs key `playtoken.session.<your API key>` before `Init`. In Linked mode, call `PlayToken.SignOut()` to forget the player.
 
 ### Data never sent
 
@@ -211,7 +235,7 @@ As with any HTTP request, the server sees the IP address of the device.
 
 - Never call `Init`. The SDK then does nothing.
 - Call `PlayToken.SetEnabled(false)`. This drops every queued event and the batch being sent, deletes any queue saved by an earlier pause or quit, ignores later `Track` calls and starts no new sends. A request already on the way still finishes. It does not create a guest player while off.
-- You can call `SetEnabled(false)` before `Init`. The setting is kept and applied when `Init` runs. In Linked mode, opting out before a player reconnects invalidates previous queues for the same publishable key. An older saved record for a player can remain in storage until that player reconnects, when the SDK discards it before sending.
+- You can call `SetEnabled(false)` before `Init`. The setting is kept and applied when `Init` runs. In Linked mode, opting out invalidates every queue saved for the same publishable key, and `Init` empties the saved queue of the player it restores. A queue saved for a player whose session is no longer saved can remain in storage until that player signs in again, when the SDK discards it before sending. Opting out does not sign the player out.
 - `SetEnabled(true)` turns sending back on for new events. Dropped events do not come back.
 
 ### Failure behavior
@@ -222,7 +246,7 @@ When a send fails:
 
 - Network error, timeout, 408 or 5xx: the SDK waits and tries again. Each request times out after 30 seconds.
 - 429: the same, and the SDK also honors a `Retry-After` header given in whole seconds. It does so for event requests, and also when creating a guest player or refreshing the session.
-- 401: the SDK refreshes the session and tries again. If the refresh answers 401, the SDK creates a new guest player, which has a new player id. If the refresh is refused with any other status that is not retryable, the SDK stops sending for the rest of the run and keeps the stored session, so it tries again with the same player at the next launch. A second 401 in the same flush, after a refresh that worked, is retried with backoff and without another refresh. If another call already replaced the access token, the SDK resends with the new token and does not refresh again.
+- 401: the SDK refreshes the session and tries again. If the refresh answers 401, the SDK creates a new guest player, which has a new player id. In Linked mode it instead saves that player's unsent events, erases the saved session and leaves `PlayerId` null. The saved events go out after the same player signs in again. If the refresh is refused with any other status that is not retryable, the SDK stops sending for the rest of the run and keeps the stored session, so it tries again with the same player at the next launch. A second 401 in the same flush, after a refresh that worked, is retried with backoff and without another refresh. If another call already replaced the access token, the SDK resends with the new token and does not refresh again.
 - 426: the server says this SDK version is too old. The SDK stops sending for the rest of the run and drops what is queued.
 - Any other 4xx (including 413): the SDK drops that batch and does not retry it.
 - If the server answers a batch event by event, events marked `rejected` are dropped and events marked `retry` are sent again. A success answer must contain one result with a known status for each sent event ID. A mismatched result set keeps the entire batch and leaves the delivery counters unchanged until the SDK receives a valid result set. For example, a Wi-Fi login page that answers 200 does not lose events. Sending again is safe because event ids never change.
@@ -241,7 +265,7 @@ Retry timing:
 Queue and loss:
 
 - The queue holds at most 1000 events. When it is full, the oldest event is dropped to make room.
-- Events live in memory while the game runs. When the app is paused, loses focus or quits, the SDK first saves the queue to `PlayerPrefs`, then starts a flush. The next `Init` sends the saved events again with the same ids, so the server counts each one once. If the game crashes or is killed with no pause, focus loss or quit before it, the events queued since the last save are lost.
+- Events live in memory while the game runs. When the app is paused, loses focus or quits, the SDK first saves the queue to `PlayerPrefs`, then starts a flush. The next `Init` sends the saved events again with the same ids, so the server counts each one once. In Linked mode it does so for the player it restores. Events saved for a player who is no longer signed in wait until that player signs in again. If the game crashes or is killed with no pause, focus loss or quit before it, the events queued since the last save are lost.
 - The SDK starts a flush when the app is paused, loses focus or quits. A send at quit is best effort, because the app may close before the request is sent. If a flush is already running, for example one waiting to retry, it is joined and not restarted, so during an outage the flush at quit may send nothing.
 - Turn on `Debug` to see these events in the Unity console, with the prefix `[PlayToken]`.
 
@@ -299,6 +323,8 @@ Turn on `Debug` first. Every case below leaves a `[PlayToken]` line in the conso
 | `Track` returns null and nothing is sent | `Init` was not called, or did nothing. Check the API key and that `ApiUrl` is an absolute `http` or `https` URL. `Init` also does nothing outside Play Mode. |
 | `Flush` returns `network_error` on Android or iOS with an `http://` URL | Both platforms block plain HTTP by default. Use `https`. For a local test on Unity 2022.1 or later, set Player Settings > Other Settings > Allow downloads over HTTP. On 2021.3, add a cleartext exception to the Android network security config and an App Transport Security exception on iOS. |
 | `Flush` returns `network_error` in a WebGL build | The browser blocked the request. The API must allow your game's origin (CORS), and an `https` page cannot call an `http` API. |
+| `Track` returns null in Linked mode | No player is signed in, and the log says `dropped an event because no linked player is signed in`. Sign the player in with `BeginSignIn` and `CompleteSignIn`. The player then stays signed in across restarts until `SignOut`, or until the server refuses a session refresh with 401. |
+| `BeginSignIn` returns `invalid_session_state` right after `Init` | `Init` restored a player who signed in on an earlier run. Check `PlayerId` after `Init`. To connect a different account, call `SignOut` first. |
 | `PlayerId` changes after a restart | The server refused the stored session, for example after a local stack's database was reset, so the SDK made a new guest player. |
 | `Flush` returns `sdk_upgrade_required` | The server needs a newer SDK. Update the package. The SDK stays off until the next launch. |
 | Events are counted as rejected | The server stored them but they never pay. The reason is in the log line `event rejected: <reason>`, for example a bad name or a timestamp far from the server's clock. |

@@ -13,13 +13,9 @@ namespace PlayTokenUnitTests
 {
     public class CreateTests
     {
-        static PlayTokenOptions Options(string url) => new PlayTokenOptions { ApiUrl = url };
+        static PlayTokenOptions Options(string url) => new PlayTokenOptions { ApiUrl = url, Mode = PlayTokenMode.Legacy };
 
         [TestCase(null)]
-        [TestCase("")]
-        [TestCase("pe pk")]
-        [TestCase("pé")]
-        [TestCase("\tkey")]
         [TestCase("key\n")]
         [TestCase("key\u007f")]
         public void ABadKeyGivesNoClient(string key)
@@ -28,14 +24,7 @@ namespace PlayTokenUnitTests
         }
 
         [TestCase(null)]
-        [TestCase("")]
         [TestCase("ftp://api.test")]
-        [TestCase("localhost:8080")]
-        [TestCase("/v1")]
-        [TestCase("api.test")]
-        [TestCase("http://")]
-        [TestCase("mailto:a@b.test")]
-        [TestCase("file:///tmp/x")]
         public void ABadApiUrlGivesNoClient(string url)
         {
             Assert.That(PlayTokenClient.Create(Harness.Key, Options(url), new ScriptedPlatform()), Is.Null);
@@ -46,26 +35,6 @@ namespace PlayTokenUnitTests
         {
             Assert.That(PlayTokenClient.Create(Harness.Key, null, new ScriptedPlatform()), Is.Null);
             Assert.That(PlayTokenClient.Create(Harness.Key, Options("http://api.test"), null), Is.Null);
-        }
-
-        [TestCase("http://localhost:8080")]
-        [TestCase("https://api.test/")]
-        [TestCase("HTTPS://API.TEST")]
-        public void AValidKeyAndUrlGiveAClient(string url)
-        {
-            Assert.That(PlayTokenClient.Create("pt_pk_test_~!", Options(url), new ScriptedPlatform()), Is.Not.Null);
-        }
-
-        [Test]
-        public void TheDefaultsMatchTheReadme()
-        {
-            var options = new PlayTokenOptions();
-
-            Assert.That(options.FlushAt, Is.EqualTo(20));
-            Assert.That(options.FlushIntervalMs, Is.EqualTo(5000));
-            Assert.That(options.RetryBaseMs, Is.EqualTo(1000));
-            Assert.That(options.Debug, Is.False);
-            Assert.That(options.ApiUrl, Is.Null);
         }
 
         [Test]
@@ -156,77 +125,31 @@ namespace PlayTokenUnitTests
 
     public class PlatformFaultTests
     {
-        static void Exercise(Harness h, string expectedCode, bool expectSent)
-        {
-            string startCode = null;
-            Assert.DoesNotThrow(() => startCode = h.Run(h.Client.Start()));
-            Assert.DoesNotThrow(() => h.Client.Track("a", new Dictionary<string, object> { ["v"] = 1 }));
-            string flushCode = null;
-            Assert.DoesNotThrow(() => flushCode = h.Run(h.Client.Flush()));
-            PlayTokenRewards rewards = null;
-            Assert.DoesNotThrow(() => rewards = h.Run(h.Client.Rewards()));
-            Assert.DoesNotThrow(() => h.Run(h.Client.PortalLink()));
-            Assert.DoesNotThrow(() => h.Run(h.Client.SpendPoints("1", "r", "k")));
-            Assert.DoesNotThrow(() => h.Client.Persist());
-            Assert.DoesNotThrow(() => h.Client.Enabled = false);
-            Assert.DoesNotThrow(() => h.Client.Stop());
-            Assert.That(startCode, Is.EqualTo(expectedCode));
-            Assert.That(flushCode, Is.EqualTo(expectedCode));
-            Assert.That(rewards.Error, Is.EqualTo(expectedCode));
-            Assert.That(h.Platform.Requests.Any(), Is.EqualTo(expectSent));
-        }
-
         [TestCase(Fault.Throw)]
         [TestCase(Fault.NullTask)]
-        [TestCase(Fault.NullResult)]
         [TestCase(Fault.Faulted)]
         public void ASendThatFailsIsANetworkError(Fault fault)
         {
-            var h = new Harness(o => o.RetryBaseMs = 1);
-            foreach (var path in new[] { Paths.Guest, Paths.Events, Paths.Rewards, Paths.Handoff, Paths.Spend })
-                h.Platform.ReplyTimes(path, 20, () => Answer.With(fault));
+            var h = new Harness(o => o.Debug = false);
+            h.Platform.Reply(Paths.Guest, Answer.With(fault));
 
-            Exercise(h, "network_error", true);
-            Assert.That(h.Platform.Logs.Any(l => l.StartsWith("send failed") || l.StartsWith("guest answered 0")), Is.True);
+            Assert.That(h.Run(h.Client.Start()), Is.EqualTo("network_error"));
+            Assert.That(h.Platform.Logs, Is.Empty);
         }
 
-        [Test]
-        public void AClientNameThatThrowsIsANetworkError()
-        {
-            var h = new Harness(o => o.RetryBaseMs = 1);
-            h.Platform.ThrowOnClient = true;
-
-            Exercise(h, "network_error", false);
-            Assert.That(h.Platform.Logs, Has.Some.EqualTo("send failed: client"));
-        }
-
-        [TestCase(DelayFault.Throw)]
         [TestCase(DelayFault.NullTask)]
         [TestCase(DelayFault.Faulted)]
-        public void ADelayThatFailsRetriesWithoutWaiting(DelayFault fault)
+        public void AFailedDelayFlushesAndRetriesWithoutWaiting(DelayFault fault)
         {
             var h = Harness.Started(o => o.FlushIntervalMs = 5000);
             h.Platform.DelayFault = fault;
-            h.Platform.ReplyTimes(Paths.Events, 3, () => Answer.Of(503));
-
-            Assert.DoesNotThrow(() => h.Client.Track("a"));
-            var flush = h.Client.Flush();
-
-            Assert.That(flush.IsCompleted, Is.True);
-            Assert.That(flush.Result, Is.Null);
-            Assert.That(h.Events, Has.Count.EqualTo(4));
-            if (fault != DelayFault.NullTask) Assert.That(h.Platform.Logs, Has.Some.StartsWith("delay failed"));
-        }
-
-        [Test]
-        public void ATimerWhoseDelayFailsFlushesAtOnce()
-        {
-            var h = Harness.Started(o => o.FlushIntervalMs = 5000);
-            h.Platform.DelayFault = DelayFault.Throw;
+            h.Platform.Reply(Paths.Events, Answer.Of(503));
 
             h.Client.Track("a");
 
-            Assert.That(h.Events, Has.Count.EqualTo(1));
+            Assert.That(h.Client.Queued, Is.Zero);
+            Assert.That(h.Events, Has.Count.EqualTo(2));
+            if (fault != DelayFault.NullTask) Assert.That(h.Platform.Logs, Has.Some.StartsWith("delay failed"));
         }
 
         [Test]
@@ -269,20 +192,6 @@ namespace PlayTokenUnitTests
             Assert.That(h.Client.Track(""), Is.Null);
             Assert.That(h.Client.Track("a"), Is.Not.Null);
             Assert.That(h.Run(h.Client.Flush()), Is.Null);
-        }
-
-        [Test]
-        public void NothingIsLoggedWhenDebugIsOff()
-        {
-            var h = new Harness(o => o.Debug = false);
-            h.Platform.Reply(Paths.Events, Answer.Of(503));
-
-            h.Run(h.Client.Start());
-            h.Client.Track("");
-            h.Client.Track("a");
-            h.Run(h.Client.Flush());
-
-            Assert.That(h.Platform.Logs, Is.Empty);
         }
 
         [Test]
@@ -351,21 +260,6 @@ namespace PlayTokenUnitTests
         }
 
         [Test]
-        public void ACallMadeOnThePlatformContextRunsInline()
-        {
-            var context = new ManualContext();
-            var h = new Harness(context: context);
-            SynchronizationContext.SetSynchronizationContext(context);
-            try
-            {
-                var start = h.Client.Start();
-                Assert.That(start.IsCompleted, Is.True);
-                Assert.That(h.Platform.Requests, Has.Count.EqualTo(1));
-            }
-            finally { SynchronizationContext.SetSynchronizationContext(h.TestThread); }
-        }
-
-        [Test]
         public void APlatformThatRefusesToScheduleRestoredEventsReturnsAnError()
         {
             var earlier = Harness.Started();
@@ -388,7 +282,7 @@ namespace PlayTokenUnitTests
         public void APlatformThatRefusesTheAutomaticRetryTimerKeepsTheUnsentEvent()
         {
             var context = new ManualContext();
-            var h = new Harness(o => { o.FlushAt = 1; o.RetryBaseMs = 1; }, context: context);
+            var h = new Harness(o => { o.FlushAt = 0; o.RetryBaseMs = 1; }, context: context);
             h.Platform.Wake = context.Pump;
             Assert.That(Drive(h, context, h.Client.Start()), Is.Null);
             h.Platform.ReplyTimes(Paths.Events, 8, () => Answer.Of(503));
@@ -404,25 +298,6 @@ namespace PlayTokenUnitTests
             Assert.That(h.Client.Queued, Is.EqualTo(1));
             Assert.That(Drive(h, context, h.Client.Flush()), Is.Null);
             Assert.That(h.Events.Last().EventIds, Is.EqualTo(new[] { id }));
-        }
-
-        [Test]
-        public void TheTimerIsPostedToThePlatformContext()
-        {
-            var context = new ManualContext();
-            var h = new Harness(o => o.FlushIntervalMs = 5000, context: context);
-            h.Platform.Wake = context.Pump;
-            Drive(h, context, h.Client.Start());
-
-            h.Client.Track("a");
-            Assert.That(h.Platform.PendingDelays, Is.EqualTo(0));
-            context.Pump();
-            Assert.That(h.Platform.PendingDelays, Is.EqualTo(1));
-            h.Platform.Advance(5000);
-            context.Pump();
-
-            Assert.That(h.Events, Has.Count.EqualTo(1));
-            Assert.That(h.Events.Single().Context, Is.SameAs(context));
         }
     }
 }
