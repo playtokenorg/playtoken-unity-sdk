@@ -4,6 +4,21 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-18
+
+### Added
+
+- Connect saves the Live publishable key alongside the Test key when the game has an active Live key.
+- Connected player builds start PlayToken automatically when project scripts have no `PlayToken.Init` calls. Release builds use the Live key, and Development Builds use the Test key.
+- A `PlayToken.Init` call the build could not detect replaces the automatic start instead of being ignored.
+- `Init` with an empty key, and automatic startup with no key for the build, log a warning even with `Debug` off.
+- Release builds warn about Test keys in project files or the Live settings field, missing Live keys for automatic startup, and missing setup.
+
+### Fixed
+
+- Waiting for approval in the PlayToken window carries on through server errors, rate limits, dropped connections and slow responses. Only a declined or expired request ends it.
+- The PlayToken window no longer restores a Connected or waiting state from the saved editor layout. It shows the project's saved settings, and keeps a pending approval only across a script reload in the same project.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

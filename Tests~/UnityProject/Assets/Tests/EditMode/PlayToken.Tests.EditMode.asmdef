@@ -4,6 +4,7 @@
   "references": [
     "PlayToken.Core",
     "PlayToken.Unity",
+    "PlayToken.Editor",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],

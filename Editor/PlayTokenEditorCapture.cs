@@ -10,7 +10,7 @@ namespace PlayTokenSdk
         {
             if (!File.Exists(PlayTokenConnectWindow.CapturePath) || !File.Exists(PlayTokenConnectWindow.SettingsPath)) return;
             var code = File.ReadAllText(PlayTokenConnectWindow.CapturePath).Trim();
-            var settings = JsonUtility.FromJson<PlayTokenConnectWindow.Settings>(File.ReadAllText(PlayTokenConnectWindow.SettingsPath));
+            var settings = JsonUtility.FromJson<PlayTokenSettings>(File.ReadAllText(PlayTokenConnectWindow.SettingsPath));
             PlayToken.Init(settings.publishableKey, new PlayTokenOptions { ApiUrl = settings.apiUrl, Mode = PlayTokenMode.Capture });
             var error = await PlayToken.StartTestCapture(code);
             File.Delete(PlayTokenConnectWindow.CapturePath);

@@ -1,6 +1,6 @@
 # PlayToken SDK for Unity
 
-This package sends the gameplay events you choose to PlayToken. It can also read the player's rewards, give a link to the player portal and spend points, but only when your game calls those. It does nothing until you call `PlayToken.Init`. It sends no events of its own, and it never throws into your game.
+This package sends gameplay events to PlayToken and lets your game read rewards, link to the player portal and spend points. Start it from your code with `PlayToken.Init` or connect the project from the editor to start it automatically in player builds. The SDK never throws into your game.
 
 ## Install
 
@@ -13,7 +13,7 @@ The SDK needs Unity 2021.3 or later. Package Manager adds the built-in Unity Web
 3. Enter the URL below and click Add. You can also paste it into the `dependencies` of `Packages/manifest.json` as `"com.playtoken.sdk": "<the URL>"`.
 
 ```text
-https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.5.0
+https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.5.1
 ```
 
 Git must be installed and on your PATH. To update, change the tag after the `#` to a version from GitHub Releases and commit the updated `Packages/manifest.json` and `Packages/packages-lock.json`.
@@ -68,9 +68,17 @@ With persistent storage, the player stays signed in across restarts. After `Init
 
 `PlayToken.SignOut()` revokes the game session, erases the saved session and clears unsent events, including the events saved for that player. Sign out before connecting a different account.
 
-### Connect from the Editor
+### Connect from the editor
 
-Open **Window > PlayToken** and click **Connect PlayToken**. The window shows a code and opens your browser. Sign in, check that the browser shows the same code, pick or create the game and click **Approve**. The window then saves the game's Test publishable key in `Assets/PlayToken/Resources/PlayTokenSettings.json` and a one-use capture code in `Library/PlayToken/test-capture`, which never ships in a build. Press Play: the Editor starts a test capture on its own, sends `session_start` and routes your `Track` calls to it, and the window shows **Connected** when the first event arrives. The capture code is used once. The `PLAYTOKEN_API_URL` environment variable changes the API address the window uses.
+Open **Window > PlayToken** and click **Connect PlayToken**. The window shows a code and opens your browser. Sign in, check that the browser shows the same code, pick or create the game and click **Approve**. Connect saves the Test publishable key and the Live publishable key, when available, in `Assets/PlayToken/Resources/PlayTokenSettings.json`. It saves a one-use capture code in `Library/PlayToken/test-capture`, outside the player build. The first Play with a fresh code starts a test capture and sends `session_start`. The window shows **Connected** when the first event arrives. The `PLAYTOKEN_API_URL` environment variable changes the API address the window uses.
+
+### Shipping a release build
+
+After you connect, player builds start PlayToken automatically in Linked mode when the build finds no `PlayToken.Init` calls in C# scripts. It checks `Assets/` and embedded or local packages. Release builds use the saved Live key. Development Builds use the saved Test key. The SDK calls `Track("session_start")` at startup, and Linked mode queues it if a player is signed in. If your game also calls `PlayToken.Init` in a way the build cannot see, such as from a precompiled DLL, an assembly outside `Assets/` or by reflection, your first successful call replaces the automatic start. It drops the automatic `session_start` and runs with your key and options.
+
+If your scripts call `PlayToken.Init`, your code controls startup and supplies the key. Use the Live publishable key from **Studio > Keys** for release builds.
+
+Release builds warn in the Console and batchmode log about missing Live keys for automatic startup, a Test key in project files or in the Live settings field, and a project with no connection or detected manual setup. If the saved Live key is missing, create or restore it in **Studio > Keys**, then open **Window > PlayToken** and click **Connect again**. Automatic startup in release builds requires the saved Live key. At runtime, a player that has no key to start with, and an `Init` call with an empty key, log the warning `[PlayToken] No ... key is set, so PlayToken did not start` even with `Debug` off.
 
 ### Capture test events
 
@@ -188,7 +196,7 @@ Every request carries these headers:
 
 | Header | Value |
 |---|---|
-| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.5.0; platform=WindowsPlayer` |
+| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.5.1; platform=WindowsPlayer` |
 | `PlayToken-Request-Id` | A random ID, the same on every retry of one batch |
 | `PlayToken-Attempt` | 1 on the first try, then 2, 3 and so on |
 | `PlayToken-Sent-At` | The device time of this attempt, in UTC |
@@ -233,7 +241,7 @@ As with any HTTP request, the server sees the IP address of the device.
 
 ### How to disable
 
-- Never call `Init`. The SDK then does nothing.
+- To leave the SDK off, remove `Assets/PlayToken/Resources/PlayTokenSettings.json` and any calls to `Init`.
 - Call `PlayToken.SetEnabled(false)`. This drops every queued event and the batch being sent, deletes any queue saved by an earlier pause or quit, ignores later `Track` calls and starts no new sends. A request already on the way still finishes. It does not create a guest player while off.
 - You can call `SetEnabled(false)` before `Init`. The setting is kept and applied when `Init` runs. In Linked mode, opting out invalidates every queue saved for the same publishable key, and `Init` empties the saved queue of the player it restores. A queue saved for a player whose session is no longer saved can remain in storage until that player signs in again, when the SDK discards it before sending. Opting out does not sign the player out.
 - `SetEnabled(true)` turns sending back on for new events. Dropped events do not come back.
@@ -320,7 +328,7 @@ Turn on `Debug` first. Every case below leaves a `[PlayToken]` line in the conso
 
 | What you see | Why, and the fix |
 |---|---|
-| `Track` returns null and nothing is sent | `Init` was not called, or did nothing. Check the API key and that `ApiUrl` is an absolute `http` or `https` URL. `Init` also does nothing outside Play Mode. |
+| `Track` returns null and nothing is sent | Startup may have been skipped or failed. Check the build warnings, the selected key and that `ApiUrl` is an absolute `http` or `https` URL. `Init` only works in Play Mode or a player. |
 | `Flush` returns `network_error` on Android or iOS with an `http://` URL | Both platforms block plain HTTP by default. Use `https`. For a local test on Unity 2022.1 or later, set Player Settings > Other Settings > Allow downloads over HTTP. On 2021.3, add a cleartext exception to the Android network security config and an App Transport Security exception on iOS. |
 | `Flush` returns `network_error` in a WebGL build | The browser blocked the request. The API must allow your game's origin (CORS), and an `https` page cannot call an `http` API. |
 | `Track` returns null in Linked mode | No player is signed in, and the log says `dropped an event because no linked player is signed in`. Sign the player in with `BeginSignIn` and `CompleteSignIn`. The player then stays signed in across restarts until `SignOut`, or until the server refuses a session refresh with 401. |

@@ -14,25 +14,40 @@ namespace PlayTokenSdk
         const string DefaultApi = "https://api.playtoken.io";
 
         [Serializable]
-        internal sealed class Settings { public string publishableKey; public string apiUrl; public string game; }
-        [Serializable]
         sealed class ConnectRequest { public string editor; public string project; }
         [Serializable]
         sealed class ConnectStart { public string code; public string verificationUrl; public string pollToken; public int intervalSeconds; }
         [Serializable]
-        sealed class Grant { public string gameId; public string game; public string publishableKey; public string captureCode; }
+        sealed class Grant { public string gameId; public string game; public string publishableKey; public string livePublishableKey = string.Empty; public string captureCode; }
         [Serializable]
         sealed class Status { public bool connected; public string[] events; }
 
-        [SerializeField] string state = "idle";
-        [SerializeField] string detail;
-        [SerializeField] string api;
-        [SerializeField] string token;
-        [SerializeField] string code;
-        [SerializeField] string verificationUrl;
-        [SerializeField] string studioUrl;
-        [SerializeField] double interval = 2;
-        double nextTick;
+        const string SessionKey = "PlayToken.ConnectWindow";
+
+        [Serializable]
+        sealed class Snapshot
+        {
+            public string root;
+            public string state;
+            public string detail;
+            public string api;
+            public string token;
+            public string code;
+            public string verificationUrl;
+            public string studioUrl;
+            public double interval;
+        }
+
+        [NonSerialized] string state = "idle";
+        [NonSerialized] string detail;
+        [NonSerialized] string api;
+        [NonSerialized] string token;
+        [NonSerialized] string code;
+        [NonSerialized] string verificationUrl;
+        [NonSerialized] string studioUrl;
+        [NonSerialized] bool hasLiveKey;
+        [NonSerialized] double interval = 2;
+        [NonSerialized] double nextTick;
         [NonSerialized] bool busy;
         GUIStyle titleStyle;
         GUIStyle codeStyle;
@@ -50,11 +65,56 @@ namespace PlayTokenSdk
         void OnEnable()
         {
             EditorApplication.update += Tick;
-            if (state == "idle" && File.Exists(SettingsPath))
+            Restore(Directory.GetCurrentDirectory());
+        }
+
+        internal void Restore(string projectRoot)
+        {
+            state = "idle";
+            detail = api = token = code = verificationUrl = studioUrl = null;
+            hasLiveKey = false;
+            interval = 2;
+            var path = Path.Combine(projectRoot, SettingsPath);
+            var settings = File.Exists(path) ? JsonUtility.FromJson<PlayTokenSettings>(File.ReadAllText(path)) : null;
+            var linkedProject = !string.IsNullOrEmpty(settings?.game);
+            hasLiveKey = !string.IsNullOrEmpty(settings?.livePublishableKey);
+            var json = SessionState.GetString(SessionKey, string.Empty);
+            var saved = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<Snapshot>(json);
+            if (saved != null && saved.root == projectRoot && !string.IsNullOrEmpty(saved.token) && (saved.state == "waiting" || (linkedProject && (saved.state == "linked" || saved.state == "connected"))))
             {
-                var settings = JsonUtility.FromJson<Settings>(File.ReadAllText(SettingsPath));
-                if (!string.IsNullOrEmpty(settings?.game)) Show("ready", settings.game);
+                state = saved.state;
+                detail = saved.detail;
+                api = saved.api;
+                token = saved.token;
+                code = saved.code;
+                verificationUrl = saved.verificationUrl;
+                studioUrl = saved.studioUrl;
+                interval = Math.Max(1, saved.interval);
+                nextTick = EditorApplication.timeSinceStartup + interval;
             }
+            else if (linkedProject) state = "ready";
+            if (state == "ready") detail = settings.game;
+        }
+
+        void Persist()
+        {
+            if (state == "idle" || state == "ready" || state == "error")
+            {
+                SessionState.EraseString(SessionKey);
+                return;
+            }
+            SessionState.SetString(SessionKey, JsonUtility.ToJson(new Snapshot
+            {
+                root = Directory.GetCurrentDirectory(),
+                state = state,
+                detail = detail,
+                api = api,
+                token = token,
+                code = code,
+                verificationUrl = verificationUrl,
+                studioUrl = studioUrl,
+                interval = interval,
+            }));
         }
 
         void OnDisable() => EditorApplication.update -= Tick;
@@ -95,18 +155,23 @@ namespace PlayTokenSdk
         string Body() => state switch
         {
             "waiting" => "Check that the browser shows the same code, then click Approve.",
-            "linked" => "Press Play ▶ to send a test event. Nothing PlayToken shows up in your game.\n\nWaiting for the first event…",
-            "connected" => "Your game sent its first test event: " + detail + ".\n\nSetup is done. Continue in Studio to add quests and rewards.",
-            "ready" => "This project is connected. Its test key is in " + SettingsPath + ".",
+            "linked" => "Press Play ▶ to send a test event.\n\n" + ReleaseStatus() + "\n\nWaiting for the first event…",
+            "connected" => "Your game sent its first test event: " + detail + ".\n\n" + ReleaseStatus() + "\n\nContinue in Studio to add quests and rewards.",
+            "ready" => "This project is connected.\n\n" + ReleaseStatus(),
             "error" => detail,
             _ => "Connect this project to PlayToken. You approve it in your browser, no code or keys to copy.",
         };
+
+        string ReleaseStatus() => hasLiveKey
+            ? "PlayToken uses the Live key when it starts automatically in release builds."
+            : "Release builds will not start PlayToken automatically. Create or restore the Live key in Studio > Keys, then click Connect again.";
 
         string ButtonText() => state switch
         {
             "idle" => "Connect PlayToken",
             "waiting" => "Cancel",
             "ready" => "Connect again",
+            "linked" or "connected" when !hasLiveKey => "Connect again",
             "error" => "Try again",
             _ => null,
         };
@@ -115,6 +180,7 @@ namespace PlayTokenSdk
         {
             state = next;
             detail = text;
+            Persist();
             Repaint();
         }
 
@@ -158,7 +224,7 @@ namespace PlayTokenSdk
                 {
                     if (state != "waiting") return;
                     if (status == 200) Save(JsonUtility.FromJson<Grant>(text));
-                    else if (status != 409 && status != 429) Show("error", "The request was declined or expired. Click Try again.");
+                    else if (status == 401 || status == 403) Show("error", "The request was declined or expired. Click Try again.");
                 });
                 return;
             }
@@ -175,13 +241,20 @@ namespace PlayTokenSdk
         void Save(Grant grant)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath));
-            var settings = new Settings { publishableKey = grant.publishableKey, apiUrl = api, game = grant.game };
+            var settings = new PlayTokenSettings
+            {
+                publishableKey = grant.publishableKey,
+                livePublishableKey = grant.livePublishableKey ?? string.Empty,
+                apiUrl = api,
+                game = grant.game,
+            };
             File.WriteAllText(SettingsPath, JsonUtility.ToJson(settings, true));
             Directory.CreateDirectory(Path.GetDirectoryName(CapturePath));
             File.WriteAllText(CapturePath, grant.captureCode);
             AssetDatabase.Refresh();
             var root = verificationUrl.IndexOf("/studio/", StringComparison.Ordinal);
             studioUrl = (root < 0 ? verificationUrl : verificationUrl.Substring(0, root)) + "/studio/" + grant.gameId + "/overview";
+            hasLiveKey = !string.IsNullOrEmpty(settings.livePublishableKey);
             Show("linked", grant.game);
         }
 

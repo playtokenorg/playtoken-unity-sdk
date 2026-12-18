@@ -15,27 +15,43 @@ namespace PlayTokenSdk
     {
         const string NotStarted = "not_started", InternalError = "internal_error";
         static PlayTokenClient client;
-        static bool enabled = true, debug, warnedAboutSharedOrigin;
+        static GameObject clientHost;
+        static bool enabled = true, debug, warnedAboutSharedOrigin, startedAutomatically;
 
         /// <summary>The version of this SDK. It is sent in the <c>PlayToken-Client</c> header.</summary>
         public static string SdkVersion => PlayTokenClient.Version;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { client = null; enabled = true; debug = false; warnedAboutSharedOrigin = false; }
+        static void ResetStatics() { client = null; clientHost = null; enabled = true; debug = false; warnedAboutSharedOrigin = false; startedAutomatically = false; }
 
         /// <summary>Starts the SDK. Call it once, on the main thread, in Play Mode or a player.</summary>
         /// <param name="apiKey">Your publishable key, such as <c>pt_pk_test_...</c>. Printable ASCII only.</param>
         /// <param name="options">The settings. <see cref="PlayTokenOptions.ApiUrl"/> is required.</param>
         /// <remarks>
         /// Bad input does nothing, and you can then call <c>Init</c> again. After a successful call, later calls are ignored.
+        /// The one exception is a release player that PlayToken started on its own: your first successful call replaces
+        /// that start, drops the events it queued and runs with your key and options.
         /// <c>Init</c> sends again the events an earlier run saved when the app was paused or quit, and creates a guest
         /// player if none is stored on the device, in local legacy mode.
         /// </remarks>
-        public static void Init(string apiKey, PlayTokenOptions options)
+        public static void Init(string apiKey, PlayTokenOptions options) => Start(apiKey, options, false);
+
+        internal static bool StartAutomatically(string apiKey, PlayTokenOptions options)
+        {
+            Start(apiKey, options, true);
+            return client != null && startedAutomatically;
+        }
+
+        static void Start(string apiKey, PlayTokenOptions options, bool automatically)
         {
             try
             {
-                if (client != null) return;
+                if (client != null && (automatically || !startedAutomatically)) return;
+                if (string.IsNullOrEmpty(apiKey))
+                {
+                    Debug.LogWarning("[PlayToken] No publishable key is set, so PlayToken did not start. Connect in Window > PlayToken or pass your key to Init.");
+                    return;
+                }
                 debug = options != null && options.Debug;
                 if (!Application.isPlaying)
                 {
@@ -46,13 +62,22 @@ namespace PlayTokenSdk
                 UnityEngine.Object.DontDestroyOnLoad(host);
                 var runner = host.AddComponent<PlayTokenRunner>();
                 var url = Application.platform == RuntimePlatform.WebGLPlayer ? Application.absoluteURL : null;
-                client = runner.Core = PlayTokenClient.Create(apiKey, options, runner, url);
-                if (client == null)
+                var created = runner.Core = PlayTokenClient.Create(apiKey, options, runner, url);
+                if (created == null)
                 {
                     Report("Init needs a printable API key, options and an http or https ApiUrl");
                     UnityEngine.Object.Destroy(host);
                     return;
                 }
+                if (client != null)
+                {
+                    Report("Init replaced the automatic start");
+                    client.Stop();
+                    UnityEngine.Object.Destroy(clientHost);
+                }
+                client = created;
+                clientHost = host;
+                startedAutomatically = automatically;
                 if (client.SharedOrigin && !warnedAboutSharedOrigin)
                 {
                     warnedAboutSharedOrigin = true;
@@ -162,7 +187,13 @@ namespace PlayTokenSdk
             catch (Exception e) { Report(e.Message); }
         }
 
-        internal static void Release(PlayTokenClient released) { if (ReferenceEquals(client, released)) client = null; }
+        internal static void Release(PlayTokenClient released)
+        {
+            if (!ReferenceEquals(client, released)) return;
+            client = null;
+            clientHost = null;
+            startedAutomatically = false;
+        }
 
         /// <summary>Creates an approval request for the game to display where it chooses.</summary>
         public static Task<PlayTokenSignIn> BeginSignIn() => Ask(c => c.BeginSignIn(), code => new PlayTokenSignIn { Error = code });
