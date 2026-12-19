@@ -174,8 +174,12 @@ namespace PlayTokenSdkTests
             Assert.IsNull(PlayToken.Track("after_destroy"));
             Assert.AreEqual("not_started", Sdk.Done(PlayToken.Flush(), "Flush"));
             Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetRewards(), "GetRewards").Error);
+            Assert.IsFalse(PlayToken.SharedOrigin);
+            Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetCatalog(), "GetCatalog").Error);
+            Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetItems(), "GetItems").Error);
+            Assert.AreEqual("not_started", Sdk.Done(PlayToken.BuyItem("shop.sword", "order-after-stop"), "BuyItem").Error);
             yield return Sdk.Seconds(0.2f);
-            Assert.AreEqual(0, server.Count(ScriptedServer.Events));
+            Assert.AreEqual(1, server.All().Count, "only the original guest sign-in should reach the server");
 
             yield return Started();
             Assert.AreEqual(1, Sdk.Hosts().Count);
