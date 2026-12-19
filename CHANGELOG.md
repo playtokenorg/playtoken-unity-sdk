@@ -4,6 +4,12 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-19
+
+### Fixed
+
+- Keep Connect again available after linking or connecting a project with a saved Live key so creators can request a new test pass.
+
 ## [0.5.1] - 2026-12-18
 
 ### Added

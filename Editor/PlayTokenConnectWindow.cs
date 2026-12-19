@@ -170,8 +170,7 @@ namespace PlayTokenSdk
         {
             "idle" => "Connect PlayToken",
             "waiting" => "Cancel",
-            "ready" => "Connect again",
-            "linked" or "connected" when !hasLiveKey => "Connect again",
+            "ready" or "linked" or "connected" => "Connect again",
             "error" => "Try again",
             _ => null,
         };

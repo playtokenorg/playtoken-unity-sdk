@@ -210,7 +210,7 @@ namespace PlayTokenSdk
 
     internal sealed class PlayTokenClient
     {
-        internal const string Version = "0.5.1";
+        internal const string Version = "0.5.2";
         const int MaxQueue = 1000, MaxBatch = 50, MaxNameLength = 100, MaxPropertiesBytes = 8192, AttemptsPerFlush = 8, MaxWaitMs = 60000, MaxSavedChars = 262144;
         static readonly string[] SharedOriginHosts = { "itch.zone", "hwcdn.net", "itch.io", "ungrounded.net", "newgrounds.com", "gamejolt.net", "gamejolt.com" };
         static readonly Task<string> Done = Task.FromResult<string>(null);

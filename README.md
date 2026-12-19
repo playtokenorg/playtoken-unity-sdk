@@ -13,7 +13,7 @@ The SDK needs Unity 2021.3 or later. Package Manager adds the built-in Unity Web
 3. Enter the URL below and click Add. You can also paste it into the `dependencies` of `Packages/manifest.json` as `"com.playtoken.sdk": "<the URL>"`.
 
 ```text
-https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.5.1
+https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.5.2
 ```
 
 Git must be installed and on your PATH. To update, change the tag after the `#` to a version from GitHub Releases and commit the updated `Packages/manifest.json` and `Packages/packages-lock.json`.
@@ -196,7 +196,7 @@ Every request carries these headers:
 
 | Header | Value |
 |---|---|
-| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.5.1; platform=WindowsPlayer` |
+| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.5.2; platform=WindowsPlayer` |
 | `PlayToken-Request-Id` | A random ID, the same on every retry of one batch |
 | `PlayToken-Attempt` | 1 on the first try, then 2, 3 and so on |
 | `PlayToken-Sent-At` | The device time of this attempt, in UTC |

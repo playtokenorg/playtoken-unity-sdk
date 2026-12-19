@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using NUnit.Framework;
 using PlayTokenSdk;
 using UnityEditor;
@@ -30,12 +31,14 @@ namespace PlayTokenSdkTests
             Directory.Delete(root, true);
         }
 
-        void WriteSettings(string game)
+        void WriteSettings(string game, string livePublishableKey = "")
         {
             var file = Path.Combine(root, PlayTokenConnectWindow.SettingsPath);
             Directory.CreateDirectory(Path.GetDirectoryName(file));
-            File.WriteAllText(file, JsonUtility.ToJson(new PlayTokenSettings { publishableKey = "pt_pk_test_example", game = game }));
+            File.WriteAllText(file, JsonUtility.ToJson(new PlayTokenSettings { publishableKey = "pt_pk_test_example", livePublishableKey = livePublishableKey, game = game }));
         }
+
+        string ButtonText() => (string)typeof(PlayTokenConnectWindow).GetMethod("ButtonText", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(window, null);
 
         void RestoreFromLayout(params string[] namesAndValues)
         {
@@ -114,6 +117,24 @@ namespace PlayTokenSdkTests
             window.Restore(root);
 
             Assert.AreEqual("connected", window.State);
+        }
+
+        [Test]
+        public void LinkedOrConnectedProjectWithALiveKeyOffersConnectAgain()
+        {
+            WriteSettings("Saved Game", "pt_pk_live_example");
+            SessionState.SetString(SessionKey, JsonUtility.ToJson(new SnapshotForTest { root = root, state = "linked", token = "poll", detail = "Saved Game" }));
+
+            window.Restore(root);
+
+            Assert.AreEqual("linked", window.State);
+            Assert.AreEqual("Connect again", ButtonText());
+
+            SessionState.SetString(SessionKey, JsonUtility.ToJson(new SnapshotForTest { root = root, state = "connected", token = "poll", detail = "session_start" }));
+            window.Restore(root);
+
+            Assert.AreEqual("connected", window.State);
+            Assert.AreEqual("Connect again", ButtonText());
         }
 
         [Serializable]
