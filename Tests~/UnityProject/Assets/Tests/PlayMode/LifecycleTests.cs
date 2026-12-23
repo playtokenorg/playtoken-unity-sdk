@@ -174,6 +174,7 @@ namespace PlayTokenSdkTests
             Assert.IsNull(PlayToken.Track("after_destroy"));
             Assert.AreEqual("not_started", Sdk.Done(PlayToken.Flush(), "Flush"));
             Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetRewards(), "GetRewards").Error);
+            Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetAccessToken(), "GetAccessToken").Error);
             Assert.IsFalse(PlayToken.SharedOrigin);
             Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetCatalog(), "GetCatalog").Error);
             Assert.AreEqual("not_started", Sdk.Done(PlayToken.GetItems(), "GetItems").Error);

@@ -160,6 +160,10 @@ namespace PlayTokenSdk
         /// <summary>Gets a one-time link that opens the player portal signed in as this player.</summary>
         public static Task<PlayTokenPortalLink> GetPortalLink() => Ask(c => c.PortalLink(), code => new PlayTokenPortalLink { Error = code });
 
+        /// <summary>Gets the linked player's access token. Your own game server passes it to <c>POST /v1/server/players/verify</c> to learn which player is signed in.</summary>
+        /// <remarks>Each call checks the session with PlayToken and replaces an expired token first, so ask again each time your server needs one. Send the token only to your own server over HTTPS and never log it.</remarks>
+        public static Task<PlayTokenAccessToken> GetAccessToken() => Ask(c => c.AccessToken(), code => new PlayTokenAccessToken { Error = code });
+
         /// <summary>Buys a catalog item using its exact price. Prefer <see cref="BuyItem"/> for new integrations.</summary>
         /// <param name="amount">The current catalog price, in base units.</param>
         /// <param name="reason">The catalog SKU, such as <c>shop.sword</c>.</param>

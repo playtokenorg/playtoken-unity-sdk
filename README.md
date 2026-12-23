@@ -13,7 +13,7 @@ The SDK needs Unity 2021.3 or later. Package Manager adds the built-in Unity Web
 3. Enter the URL below and click Add. You can also paste it into the `dependencies` of `Packages/manifest.json` as `"com.playtoken.sdk": "<the URL>"`.
 
 ```text
-https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.5.2
+https://github.com/playtokenorg/playtoken-unity-sdk.git#v0.5.3
 ```
 
 Git must be installed and on your PATH. To update, change the tag after the `#` to a version from GitHub Releases and commit the updated `Packages/manifest.json` and `Packages/packages-lock.json`.
@@ -102,6 +102,20 @@ async void BuySword()
 }
 ```
 
+### Tell your game server who is playing
+
+This applies only to a game with its own server. Never let that server trust a player ID the game sends, because a changed game can send any ID. Send an access token instead:
+
+```csharp
+async void JoinServer()
+{
+    var token = await PlayToken.GetAccessToken();
+    if (token.Error == null) SendToMyServer(token.Token);
+}
+```
+
+Your server passes it as `accessToken` to `POST /v1/server/players/verify` with its secret key and gets the player's `playerId`. Each call to `GetAccessToken` first checks the session with PlayToken and replaces an expired token. It makes one attempt, like `GetRewards`. Call it each time your server needs a token instead of keeping one. It returns `invalid_session_state` when no linked player is signed in. Whoever holds the token can act as that player in this game until it expires, so send it only to your own server over HTTPS and never log it.
+
 ### The calls
 
 | Call | What it does |
@@ -112,6 +126,7 @@ async void BuySword()
 | `PlayToken.Flush()` | Starts sending the queued events now. If a flush is already running, it does not start a new one: it waits for that one, including its waits between retries, which can last up to 60 seconds each. Returns a `Task<string>`. The result is null only when everything queued was sent. If a request of this flush made the SDK stop, the result is that request's code, for example `sdk_upgrade_required`. If sending was off, or the SDK stopped for any other reason, before or during the flush, the result is `disabled`. That covers `SetEnabled(false)`, a stop caused by another call and the runner being destroyed. Otherwise it is an error code. You can ignore it. |
 | `PlayToken.GetRewards()` | Returns a `Task<PlayTokenRewards>`. |
 | `PlayToken.GetPortalLink()` | Returns a `Task<PlayTokenPortalLink>`, the player portal URL, or a one-time handoff link in legacy fixture mode. |
+| `PlayToken.GetAccessToken()` | Returns a `Task<PlayTokenAccessToken>` for your own game server. See [Tell your game server who is playing](#tell-your-game-server-who-is-playing). |
 | `PlayToken.OpenPortal()` | Gets a portal link and opens it with `Application.OpenURL`. Returns nothing. |
 | `PlayToken.GetCatalog()` | Lists the current catalog in the result's `Items` property. Each item has `Sku`, `Name` and `Price`. |
 | `PlayToken.GetItems()` | Lists owned items in the result's `Items` property, grouped by `Sku` with a `Count`. |
@@ -129,6 +144,7 @@ Result types (read-only properties):
 
 - `PlayTokenRewards`: `Error`, `Mode` ("points" or "token"), `Points`, `Earned`, `Pending`, `Claimable`, `Withdrawn`, `NextPayoutAt`, `PortalUrl`, `IsGuest` and `Decimals`. Amounts are strings holding whole numbers in base units. A field the server did not send stays null.
 - `PlayTokenPortalLink`: `Error`, `Url` and `ExpiresAt`.
+- `PlayTokenAccessToken`: `Error` and `Token`.
 - `PlayTokenPurchase` has `Error`, `Balance`, `DebitId`, `PurchaseId`, `ItemId`, `Price` and `Duplicate`.
 - `PlayTokenSpend`: `Error`, `Balance` and `Duplicate`. `Duplicate` is true when the idempotency key was used before.
 - `PlayTokenStats`: `Accepted`, `Duplicate`, `Rejected` and `Retry`. Each counts events by the result the server gave. `Retry` counts every time the server asked for an event to be sent again.
@@ -186,7 +202,7 @@ Events go to `POST /v1/sdk/events`, up to `FlushAt` events per request.
 
 Three more requests exist. They are sent only when your game calls them, with the same headers and the bearer token:
 
-- `GET /v1/sdk/players/me/rewards`, from `GetRewards`.
+- `GET /v1/sdk/players/me/rewards`, from `GetRewards` and `GetAccessToken`.
 - `POST /v1/sdk/players/handoff`, from `GetPortalLink` and `OpenPortal`.
 - `GET /v1/sdk/points/items` and `GET /v1/sdk/players/me/items`, from `GetCatalog` and `GetItems`.
 - `POST /v1/sdk/points/purchases`, from `BuyItem`, with `itemId` and `idempotencyKey`.
@@ -196,7 +212,7 @@ Every request carries these headers:
 
 | Header | Value |
 |---|---|
-| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.5.2; platform=WindowsPlayer` |
+| `PlayToken-Client` | `unity/<version>; platform=<Application.platform>`, for example `unity/0.5.3; platform=WindowsPlayer` |
 | `PlayToken-Request-Id` | A random ID, the same on every retry of one batch |
 | `PlayToken-Attempt` | 1 on the first try, then 2, 3 and so on |
 | `PlayToken-Sent-At` | The device time of this attempt, in UTC |

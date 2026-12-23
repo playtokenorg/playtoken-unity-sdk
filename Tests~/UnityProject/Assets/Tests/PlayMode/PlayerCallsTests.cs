@@ -37,6 +37,12 @@ namespace PlayTokenSdkTests
             yield return Finish(completing);
             Assert.IsNull(Sdk.Done(completing, "CompleteSignIn"));
             Assert.AreEqual("verified", PlayToken.PlayerId);
+            server.On(ScriptedServer.Rewards, Reply.Json(200, TokenRewards));
+            var asking = PlayToken.GetAccessToken();
+            yield return Finish(asking);
+            var access = Sdk.Done(asking, "GetAccessToken");
+            Assert.IsNull(access.Error);
+            Assert.AreEqual("linked-access", access.Token);
             Assert.IsNotNull(PlayToken.Track("after_sign_in"));
             var flush = PlayToken.Flush();
             yield return Finish(flush);
@@ -46,6 +52,11 @@ namespace PlayTokenSdkTests
             var signingOut = PlayToken.SignOut();
             yield return Finish(signingOut);
             Assert.IsNull(Sdk.Done(signingOut, "SignOut"));
+            asking = PlayToken.GetAccessToken();
+            yield return Finish(asking);
+            access = Sdk.Done(asking, "GetAccessToken");
+            Assert.AreEqual("invalid_session_state", access.Error);
+            Assert.IsNull(access.Token);
             Assert.IsNull(PlayToken.Track("signed_out"));
             Assert.AreEqual(0, server.Count(ScriptedServer.Guest));
         }

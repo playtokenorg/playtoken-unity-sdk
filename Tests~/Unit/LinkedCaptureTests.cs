@@ -26,6 +26,58 @@ namespace PlayTokenUnitTests
         }
 
         [Test]
+        public void AccessTokenIsCheckedWithTheServerFirst()
+        {
+            var h = Linked();
+            Connect(h);
+
+            var token = h.Run(h.Client.AccessToken());
+
+            Assert.That(token.Error, Is.Null);
+            Assert.That(token.Token, Is.EqualTo("linked"));
+            Assert.That(h.Platform.RequestsTo(Paths.Rewards).Single().Header("Authorization"), Is.EqualTo("Bearer linked"));
+        }
+
+        [Test]
+        public void AccessTokenReplacesAnExpiredOne()
+        {
+            var h = Linked();
+            Connect(h);
+            h.Platform.Reply(Paths.Rewards, Answer.Code(401, "unauthorized"));
+
+            var token = h.Run(h.Client.AccessToken());
+
+            Assert.That(token.Error, Is.Null);
+            Assert.That(token.Token, Is.Not.EqualTo("linked"));
+            Assert.That(h.Platform.RequestsTo(Paths.Refresh), Has.Count.EqualTo(1));
+            Assert.That(h.Platform.RequestsTo(Paths.Rewards).Last().Header("Authorization"), Is.EqualTo("Bearer " + token.Token));
+        }
+
+        [Test]
+        public void AccessTokenReportsWhyThereIsNone()
+        {
+            var signedOut = Linked();
+            Assert.That(signedOut.Run(signedOut.Client.AccessToken()).Error, Is.EqualTo("invalid_session_state"));
+
+            var guest = Harness.Started();
+            Assert.That(guest.Run(guest.Client.AccessToken()).Error, Is.EqualTo("invalid_session_state"));
+
+            var revoked = Linked();
+            Connect(revoked);
+            revoked.Platform.Reply(Paths.Rewards, Answer.Code(401, "unauthorized"));
+            revoked.Platform.Reply(Paths.Refresh, Answer.Code(401, "unauthorized"));
+            var refused = revoked.Run(revoked.Client.AccessToken());
+            Assert.That(refused.Error, Is.EqualTo("unauthorized"));
+            Assert.That(refused.Token, Is.Null);
+            Assert.That(revoked.Client.PlayerId, Is.Null);
+
+            var offline = Linked();
+            Connect(offline);
+            offline.Platform.Reply(Paths.Rewards, Answer.Of(503));
+            Assert.That(offline.Run(offline.Client.AccessToken()).Error, Is.EqualTo("http_503"));
+        }
+
+        [Test]
         public void AnUnsetModeIsLinkedAndStartsNoGuest()
         {
             Assert.That(new PlayTokenOptions().Mode, Is.EqualTo(PlayTokenMode.Linked));

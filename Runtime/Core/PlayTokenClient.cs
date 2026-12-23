@@ -114,6 +114,16 @@ namespace PlayTokenSdk
         public string ExpiresAt { get; internal set; }
     }
 
+    /// <summary>The linked player's access token for your own game server, from <c>PlayToken.GetAccessToken</c>.</summary>
+    public sealed class PlayTokenAccessToken
+    {
+        /// <summary>Null on success, otherwise an error code. Check it before you read <see cref="Token"/>.</summary>
+        public string Error { get; internal set; }
+
+        /// <summary>The token. Send it to your own game server over HTTPS and never log it.</summary>
+        public string Token { get; internal set; }
+    }
+
     /// <summary>The outcome of <c>PlayToken.SpendPoints</c>.</summary>
     public sealed class PlayTokenSpend
     {
@@ -210,7 +220,7 @@ namespace PlayTokenSdk
 
     internal sealed class PlayTokenClient
     {
-        internal const string Version = "0.5.2";
+        internal const string Version = "0.5.3";
         const int MaxQueue = 1000, MaxBatch = 50, MaxNameLength = 100, MaxPropertiesBytes = 8192, AttemptsPerFlush = 8, MaxWaitMs = 60000, MaxSavedChars = 262144;
         static readonly string[] SharedOriginHosts = { "itch.zone", "hwcdn.net", "itch.io", "ungrounded.net", "newgrounds.com", "gamejolt.net", "gamejolt.com" };
         static readonly Task<string> Done = Task.FromResult<string>(null);
@@ -458,6 +468,9 @@ namespace PlayTokenSdk
         public Task<PlayTokenRewards> Rewards() => Ask("GET", "/v1/sdk/players/me/rewards", null, ReadRewards);
 
         public Task<PlayTokenPortalLink> PortalLink() => Ask("POST", "/v1/sdk/players/handoff", null, ReadPortalLink);
+
+        public Task<PlayTokenAccessToken> AccessToken() =>
+            mode == PlayTokenMode.Linked ? Ask("GET", "/v1/sdk/players/me/rewards", null, ReadAccessToken) : Task.FromResult(new PlayTokenAccessToken { Error = "invalid_session_state" });
 
         public Task<PlayTokenSpend> SpendPoints(string amount, string reason, string idempotencyKey)
         {
@@ -718,6 +731,12 @@ namespace PlayTokenSdk
         {
             code = Missing(code, root, "url");
             return code != null ? new PlayTokenPortalLink { Error = code } : new PlayTokenPortalLink { Url = Json.Text(root, "url"), ExpiresAt = Json.Text(root, "expiresAt") };
+        }
+
+        PlayTokenAccessToken ReadAccessToken(string code, object root)
+        {
+            if (code != null) return new PlayTokenAccessToken { Error = code };
+            lock (gate) return session == null ? new PlayTokenAccessToken { Error = "invalid_session_state" } : new PlayTokenAccessToken { Token = session.AccessToken };
         }
 
         static PlayTokenSpend ReadSpend(string code, object root)

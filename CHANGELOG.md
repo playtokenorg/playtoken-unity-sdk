@@ -4,6 +4,12 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-23
+
+### Added
+
+- `GetAccessToken` gives a game with its own server a token that names the linked player. The server passes it to `POST /v1/server/players/verify`. Each call checks the session first and replaces an expired token.
+
 ## [0.5.2] - 2026-12-19
 
 ### Fixed
